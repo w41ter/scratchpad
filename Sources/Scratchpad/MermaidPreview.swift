@@ -40,6 +40,7 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
         super.init()
         let theme = EditorTheme.solarizedLight
         window.title = "Mermaid 预览"
+        window.level = .floating
         window.minSize = NSSize(width: 360, height: 240)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed

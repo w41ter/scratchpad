@@ -87,7 +87,6 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
 
     @objc func hide() {
         tabStrip.cancelDrag()
-        if let preview = diagramPreview, preview.window.isVisible { preview.window.close() }
         window?.makeFirstResponder(editor) // Finish any inline rename before saving.
         flushSave()
         window?.orderOut(nil)
