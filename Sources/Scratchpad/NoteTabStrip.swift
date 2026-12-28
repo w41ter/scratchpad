@@ -8,6 +8,7 @@ final class NoteTabStrip: NSStackView {
     private weak var draggedTab: NoteTabView?
     private var dragPoint = NSPoint.zero
     private var scrollTimer: Timer?
+    private var hoverTimer: Timer?
     private let insertionMarker = CALayer()
 
     override init(frame frameRect: NSRect) {
@@ -22,7 +23,56 @@ final class NoteTabStrip: NSStackView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    deinit { scrollTimer?.invalidate() }
+    deinit {
+        scrollTimer?.invalidate()
+        hoverTimer?.invalidate()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopHoverTracking()
+        } else {
+            startHoverTracking()
+        }
+    }
+
+    private func startHoverTracking() {
+        guard hoverTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            self?.refreshHover()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func stopHoverTracking() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+    }
+
+    /// Hover is derived from the real pointer location instead of tracking-area
+    /// enter/exit events: those get synthesized or dropped around subview buttons
+    /// and while sliding quickly between sibling tabs, leaving a tab stuck in the
+    /// wrong hover state. Polling the pointer keeps the highlight on whichever tab
+    /// the cursor is actually resting on.
+    private func refreshHover() {
+        guard let window, window.isVisible, window.isKeyWindow else {
+            for case let tab as NoteTabView in arrangedSubviews where tab.isHovered {
+                tab.setHovered(false)
+            }
+            return
+        }
+        let pointInWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        let tabs = arrangedSubviews.compactMap { $0 as? NoteTabView }
+        let hoveredTab = tabs.first { tab in
+            tab.visibleRect.contains(tab.convert(pointInWindow, from: nil))
+        }
+        for tab in tabs {
+            let hovered = tab === hoveredTab
+            if tab.isHovered != hovered { tab.setHovered(hovered) }
+        }
+    }
 
     func updateDrag(from tab: NoteTabView, at point: NSPoint) {
         if draggedTab == nil {

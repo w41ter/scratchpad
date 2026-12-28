@@ -20,7 +20,6 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
     var preferredWidth: CGFloat { tabWidthConstraint.constant }
     var onWidthChange: (() -> Void)?
     private var isRenaming = false
-    private var tracking: NSTrackingArea?
     private var mouseDownPoint: NSPoint?
     private var isDragging = false
     private(set) var isHovered = false
@@ -40,7 +39,7 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.cornerRadius = selected ? Self.height / 2 : 7
+        layer?.cornerRadius = Self.height / 2
         layer?.borderWidth = selected ? 1 : 0
         layer?.masksToBounds = false
         nameButton.target = self
@@ -95,25 +94,6 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        tracking = area
-        // Rebuilding the strip must preserve hover under a stationary pointer.
-        if let window, window.isVisible {
-            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            updateHover(visibleRect.contains(point))
-        } else {
-            updateHover(false)
-        }
-    }
-
-    override func mouseEntered(with event: NSEvent) { updateHover(true) }
-    override func mouseExited(with event: NSEvent) { updateHover(false) }
-
     private func applyTheme() {
         nameButton.contentTintColor = isSelected ? theme.text : theme.secondary
         layer?.borderColor = theme.text.withAlphaComponent(theme.isDark ? 0.08 : 0.09).cgColor
@@ -121,6 +101,13 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
         nameField.backgroundColor = theme.surface
         closeButton.contentTintColor = theme.secondary
         updateHover(isHovered)
+    }
+
+    /// Hover is driven by NoteTabStrip, which polls the real pointer location:
+    /// tracking-area enter/exit events get synthesized or dropped around the
+    /// subview buttons and during fast movement across sibling tabs.
+    func setHovered(_ hovered: Bool) {
+        updateHover(hovered)
     }
 
     private func updateHover(_ hovered: Bool) {
@@ -131,7 +118,8 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
             let background: NSColor = hovered ? theme.tabHover : .clear
             layer?.backgroundColor = background.cgColor
         }
-        closeButton.isHidden = !hovered
+        layer?.borderWidth = (isSelected || hovered) ? 1 : 0
+        closeButton.isHidden = isRenaming || !(hovered || isSelected)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

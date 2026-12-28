@@ -256,27 +256,23 @@ final class NoteTabTests: XCTestCase {
         XCTAssertEqual(inactive.nameButton.contentTintColor, theme.secondary)
         XCTAssertEqual(selected.nameButton.font, .systemFont(ofSize: 12, weight: .semibold))
         XCTAssertEqual(inactive.nameButton.font, .systemFont(ofSize: 12, weight: .regular))
-        let entered = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
-            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
-        let exited = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
-            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         for tab in tabs {
-            tab.mouseExited(with: exited)
+            tab.setHovered(false)
             let frame = tab.frame
             let nameFrame = tab.nameButton.frame
-            XCTAssertTrue(tab.closeButton.isHidden)
+            XCTAssertEqual(tab.closeButton.isHidden, tab !== selected)
             XCTAssertEqual(tab.nameButton.frame.midX, tab.bounds.midX, accuracy: 0.5)
             let idle: NSColor = tab === selected ? theme.tabSelection : .clear
             XCTAssertEqual(tab.layer?.backgroundColor, idle.cgColor)
-            tab.mouseEntered(with: entered)
+            tab.setHovered(true)
             XCTAssertFalse(tab.closeButton.isHidden)
             let hovered: NSColor = tab === selected ? theme.tabSelection : theme.tabHover
             XCTAssertEqual(tab.layer?.backgroundColor, hovered.cgColor)
             XCTAssertEqual(tab.frame, frame)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
             XCTAssertEqual(tab.closeButton.frame.minX - tab.nameButton.frame.maxX, 2, accuracy: 0.5)
-            tab.mouseExited(with: exited)
-            XCTAssertTrue(tab.closeButton.isHidden)
+            tab.setHovered(false)
+            XCTAssertEqual(tab.closeButton.isHidden, tab !== selected)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
         }
     }
