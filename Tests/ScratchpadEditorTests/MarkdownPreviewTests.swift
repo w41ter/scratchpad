@@ -59,7 +59,9 @@ final class MarkdownPreviewTests: XCTestCase {
                         document.querySelector("figure.diagram svg")?.textContent.includes("结束"),
                         document.querySelector("article").textContent.includes("<script>"),
                         window.invalid === undefined,
-                        document.querySelector("img")?.getAttribute("src")?.startsWith("data:image/png;base64,")
+                        document.querySelector("img")?.getAttribute("src")?.startsWith("data:image/png;base64,"),
+                        getComputedStyle(document.documentElement, "::-webkit-scrollbar").width === "4px",
+                        getComputedStyle(document.querySelector("pre"), "::-webkit-scrollbar").height === "4px"
                     ]);
                 };
                 const observer = new MutationObserver(check);
@@ -67,7 +69,7 @@ final class MarkdownPreviewTests: XCTestCase {
                 check();
             });
             """, arguments: [:], in: nil, in: .page) { result in
-            XCTAssertEqual(try? result.get() as? [Bool], Array(repeating: true, count: 8))
+            XCTAssertEqual(try? result.get() as? [Bool], Array(repeating: true, count: 10))
             rendered.fulfill()
         }
         wait(for: [rendered], timeout: 12)

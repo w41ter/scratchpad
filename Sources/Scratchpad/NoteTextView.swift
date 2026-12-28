@@ -1,10 +1,28 @@
 import AppKit
+import ScratchpadCore
 import UniformTypeIdentifiers
+
+extension EditorLayout {
+    func font(weight: NSFont.Weight = .regular) -> NSFont {
+        let size = CGFloat(fontSize)
+        if let fontFamily {
+            let isBold = weight == .semibold
+            let traits: NSFontTraitMask = isBold ? .boldFontMask : []
+            let familyWeight = isBold ? 8 : (weight == .medium ? 6 : 5)
+            if let font = NSFontManager.shared.font(withFamily: fontFamily, traits: traits, weight: familyWeight, size: size)
+                ?? NSFontManager.shared.font(withFamily: fontFamily, traits: [], weight: 5, size: size) {
+                return font
+            }
+        }
+        return .systemFont(ofSize: size, weight: weight)
+    }
+}
 
 final class NoteTextView: NSTextView, NSLayoutManagerDelegate {
     private let tabUndoManager = UndoManager()
     override var undoManager: UndoManager? { tabUndoManager }
-    static let bodyFont = NSFont.systemFont(ofSize: MarkdownHighlighter.bodySize)
+    static let bodyFont = EditorLayout.defaultValue.font()
+    private var editorLayout = EditorLayout.defaultValue
     var onPasteError: ((Error) -> Void)?
     private var highlighter = MarkdownHighlighter()
     private var highlightWork: DispatchWorkItem?
@@ -14,16 +32,25 @@ final class NoteTextView: NSTextView, NSLayoutManagerDelegate {
     var theme: EditorTheme = .solarizedLight {
         didSet { refreshThemeColors() }
     }
-    static func makeBodyAttributes(for theme: EditorTheme) -> [NSAttributedString.Key: Any] {
+    private static func paragraphStyle(for layout: EditorLayout) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 6
-        return [.font: bodyFont, .foregroundColor: theme.text, .paragraphStyle: paragraph]
+        paragraph.lineSpacing = CGFloat(layout.lineSpacing.rawValue)
+        return paragraph
     }
 
-    var bodyAttributes: [NSAttributedString.Key: Any] { Self.makeBodyAttributes(for: theme) }
+    var bodyAttributes: [NSAttributedString.Key: Any] {
+        [.font: editorLayout.font(), .foregroundColor: theme.text, .paragraphStyle: Self.paragraphStyle(for: editorLayout)]
+    }
+
+    func apply(layout: EditorLayout) {
+        guard layout != editorLayout else { return }
+        editorLayout = layout
+        textContainerInset = NSSize(width: CGFloat(layout.horizontalInset.rawValue), height: textContainerInset.height)
+        refreshThemeColors()
+    }
 
     func refreshThemeColors() {
-        highlighter = MarkdownHighlighter(theme: theme)
+        highlighter = MarkdownHighlighter(theme: theme, editorLayout: editorLayout)
         if let storage = textStorage, storage.length > 0 {
             storage.addAttributes(bodyAttributes, range: NSRange(location: 0, length: storage.length))
         }
@@ -307,7 +334,8 @@ final class NoteTextView: NSTextView, NSLayoutManagerDelegate {
     func contentForSaving() -> NSAttributedString? {
         guard let textStorage else { return nil }
         let content = NSMutableAttributedString(attributedString: textStorage)
-        content.addAttribute(.font, value: Self.bodyFont, range: NSRange(location: 0, length: content.length))
+        content.addAttributes([.font: Self.bodyFont, .paragraphStyle: Self.paragraphStyle(for: .defaultValue)],
+                              range: NSRange(location: 0, length: content.length))
         return content
     }
 

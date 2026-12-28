@@ -29,4 +29,26 @@ final class ThemePreferencesTests: XCTestCase {
         defaults.set("unknown", forKey: "themeMode")
         XCTAssertEqual(preferences.mode, .system)
     }
+
+    func testNoteAppearanceDefaultsToExistingStyleAndPersistsIndependently() throws {
+        let suite = "ThemePreferencesTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ThemePreferences(defaults: defaults)
+        XCTAssertEqual(preferences.tabStyle, .capsule)
+        XCTAssertEqual(preferences.barColorMode, .application)
+
+        preferences.tabStyle = .text
+        for mode in NoteBarColorMode.allCases {
+            preferences.barColorMode = mode
+            let reloaded = ThemePreferences(defaults: defaults)
+            XCTAssertEqual(reloaded.tabStyle, .text)
+            XCTAssertEqual(reloaded.barColorMode, mode)
+        }
+
+        defaults.set("unknown", forKey: "noteTabStyle")
+        defaults.set("unknown", forKey: "noteBarColorMode")
+        XCTAssertEqual(preferences.tabStyle, .capsule)
+        XCTAssertEqual(preferences.barColorMode, .application)
+    }
 }

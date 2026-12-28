@@ -5,6 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
   :root { color-scheme: light dark; background: var(--paper, Canvas); color: var(--ink, CanvasText); }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted, CanvasText) 50%, transparent); border-radius: 2px; }
   body { margin: 0; font: 15px/1.68 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
   article { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 21px clamp(17px, 5.5vw, 46px) 60px; }
   h1, h2, h3, h4, h5, h6 { margin: 1.3em 0 .45em; line-height: 1.24; letter-spacing: -.025em; }

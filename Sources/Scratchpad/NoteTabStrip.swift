@@ -5,6 +5,8 @@ final class NoteTabStrip: NSStackView {
     var theme: AppTheme = .light {
         didSet { insertionMarker.backgroundColor = theme.accent.cgColor }
     }
+    private var pointerLocation: NSPoint?
+    private weak var hoveredTab: NoteTabView?
     private weak var draggedTab: NoteTabView?
     private var dragPoint = NSPoint.zero
     private var scrollTimer: Timer?
@@ -23,6 +25,31 @@ final class NoteTabStrip: NSStackView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit { scrollTimer?.invalidate() }
+
+    override func layout() {
+        super.layout()
+        refreshHover()
+    }
+
+    func updatePointerLocation(_ point: NSPoint?) {
+        pointerLocation = point
+        refreshHover()
+    }
+
+    func refreshHover() {
+        let tab = pointerLocation.flatMap(tab(at:))
+        guard tab !== hoveredTab else { return }
+        hoveredTab?.updateHover(false)
+        hoveredTab = tab
+        tab?.updateHover(true)
+    }
+
+    private func tab(at point: NSPoint) -> NoteTabView? {
+        guard let viewport = enclosingScrollView?.contentView,
+              viewport.bounds.contains(viewport.convert(point, from: nil)) else { return nil }
+        let local = convert(point, from: nil)
+        return arrangedSubviews.first(where: { $0.frame.contains(local) }) as? NoteTabView
+    }
 
     func updateDrag(from tab: NoteTabView, at point: NSPoint) {
         if draggedTab == nil {

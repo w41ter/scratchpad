@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 
 final class NoteTabView: NSView, NSTextFieldDelegate {
     let id: UUID
@@ -7,6 +8,12 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
     private let isSelected: Bool
     var theme: AppTheme {
         didSet { applyTheme() }
+    }
+    var style: NoteTabStyle {
+        didSet { applyStyle() }
+    }
+    var usesTransparentSelection: Bool {
+        didSet { updateHover(isHovered) }
     }
     private let nameField = NSTextField()
     private let onSelect: () -> Bool
@@ -20,17 +27,19 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
     var preferredWidth: CGFloat { tabWidthConstraint.constant }
     var onWidthChange: (() -> Void)?
     private var isRenaming = false
-    private var tracking: NSTrackingArea?
     private var mouseDownPoint: NSPoint?
     private var isDragging = false
-    private(set) var isHovered = false
+    private var isHovered = false
 
     init(id: UUID, name: String, selected: Bool,
-         theme: AppTheme = .light, onSelect: @escaping () -> Bool,
+         theme: AppTheme = .light, style: NoteTabStyle = .capsule, usesTransparentSelection: Bool = false,
+         onSelect: @escaping () -> Bool,
          onRename: @escaping (String) -> Bool, onClose: @escaping () -> Void) {
         self.id = id
         isSelected = selected
         self.theme = theme
+        self.style = style
+        self.usesTransparentSelection = usesTransparentSelection
         self.onSelect = onSelect
         self.onRename = onRename
         self.onClose = onClose
@@ -39,14 +48,10 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
         baseNameWidth = min(132, max(24, ceil((name as NSString).size(withAttributes: [.font: sizingFont]).width) + 4))
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.cornerRadius = selected ? Self.height / 2 : 7
-        layer?.borderWidth = selected ? 1 : 0
         layer?.masksToBounds = false
         nameButton.target = self
         nameButton.action = #selector(editName)
         nameButton.isBordered = false
-        nameButton.font = selected ? sizingFont : .systemFont(ofSize: 12, weight: .regular)
         nameButton.alignment = .center
         nameButton.cell?.lineBreakMode = .byTruncatingTail
         toolTip = selected ? "点击名称编辑，拖动调整顺序" : "点击切换，拖动调整顺序"
@@ -91,31 +96,12 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
             closeButton.heightAnchor.constraint(equalToConstant: 12)
         ])
         applyTheme()
+        applyStyle()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        tracking = area
-        // Rebuilding the strip must preserve hover under a stationary pointer.
-        if let window, window.isVisible {
-            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            updateHover(visibleRect.contains(point))
-        } else {
-            updateHover(false)
-        }
-    }
-
-    override func mouseEntered(with event: NSEvent) { updateHover(true) }
-    override func mouseExited(with event: NSEvent) { updateHover(false) }
-
     private func applyTheme() {
-        nameButton.contentTintColor = isSelected ? theme.text : theme.secondary
         layer?.borderColor = theme.text.withAlphaComponent(theme.isDark ? 0.08 : 0.09).cgColor
         nameField.textColor = theme.text
         nameField.backgroundColor = theme.surface
@@ -123,14 +109,30 @@ final class NoteTabView: NSView, NSTextFieldDelegate {
         updateHover(isHovered)
     }
 
-    private func updateHover(_ hovered: Bool) {
+    private func applyStyle() {
+        let weight: NSFont.Weight = isSelected ? .semibold : (style == .text ? .light : .regular)
+        nameButton.font = .systemFont(ofSize: 12, weight: weight)
+        layer?.cornerRadius = style == .capsule ? Self.height / 2 : 0
+        layer?.borderWidth = style == .capsule && isSelected ? 1 : 0
+        updateHover(isHovered)
+    }
+
+    func updateHover(_ hovered: Bool) {
         isHovered = hovered
-        if isSelected {
-            layer?.backgroundColor = theme.tabSelection.cgColor
-        } else {
-            let background: NSColor = hovered ? theme.tabHover : .clear
+        switch style {
+        case .capsule:
+            let background: NSColor
+            if isSelected {
+                background = usesTransparentSelection ? .clear : theme.tabSelection
+            } else {
+                background = hovered ? theme.tabHover : .clear
+            }
             layer?.backgroundColor = background.cgColor
+        case .text:
+            layer?.backgroundColor = NSColor.clear.cgColor
         }
+        let emphasizeName = isSelected || (style == .text && hovered)
+        nameButton.contentTintColor = emphasizeName ? theme.text : theme.secondary
         closeButton.isHidden = !hovered
     }
 

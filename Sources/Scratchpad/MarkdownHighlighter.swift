@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 
 /// Styles Markdown source in the editor. Colors are temporary
 /// attributes, while fonts are applied to the text system so they affect layout.
@@ -11,11 +12,15 @@ final class MarkdownHighlighter {
         let isClosed: Bool
     }
 
-    static let bodySize: CGFloat = 15
     static let codeSize: CGFloat = 13.5
 
     private let theme: EditorTheme
     private let codeHighlighter: CodeHighlighter
+    private let bodyFont: NSFont
+    private let bodyBoldFont: NSFont
+    private let headingFont: NSFont
+    private let subheadingFont: NSFont
+    private let codeFont: NSFont
     private(set) var fencedRanges: [NSRange] = []
 
     private let backticks = try! NSRegularExpression(pattern: #"`+"#)
@@ -29,17 +34,23 @@ final class MarkdownHighlighter {
     private let bareURL = try! NSRegularExpression(pattern: #"https?://[^\s<>()\[\]]+"#)
     private static let fenceStart = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})"#)
 
-    init(theme: EditorTheme = .solarizedLight) {
+    init(theme: EditorTheme = .solarizedLight, editorLayout: EditorLayout = .defaultValue) {
         self.theme = theme
         codeHighlighter = CodeHighlighter(theme: theme)
+        bodyFont = editorLayout.font()
+        bodyBoldFont = Self.boldFont(layout: editorLayout)
+        headingFont = Self.sourceHeadingFont(level: 1, layout: editorLayout)
+        subheadingFont = Self.sourceHeadingFont(level: 3, layout: editorLayout)
+        let scale = CGFloat(editorLayout.fontSize) / CGFloat(EditorLayout.defaultValue.fontSize)
+        codeFont = NSFont.monospacedSystemFont(ofSize: Self.codeSize * scale, weight: .regular)
     }
 
-    static func boldFont(size: CGFloat = bodySize) -> NSFont {
-        NSFont.systemFont(ofSize: size, weight: .semibold)
+    static func boldFont(layout: EditorLayout = .defaultValue) -> NSFont {
+        layout.font(weight: .semibold)
     }
 
-    static func sourceHeadingFont(level: Int) -> NSFont {
-        NSFont.systemFont(ofSize: bodySize, weight: level <= 2 ? .semibold : .medium)
+    static func sourceHeadingFont(level: Int, layout: EditorLayout = .defaultValue) -> NSFont {
+        layout.font(weight: level <= 2 ? .semibold : .medium)
     }
 
     func apply(to view: NSTextView) {
@@ -51,7 +62,7 @@ final class MarkdownHighlighter {
         }
         let blocks = Self.fencedBlocks(in: text)
         fencedRanges = blocks.map(\.range)
-        let fonts = NSMutableAttributedString(string: view.string, attributes: [.font: NoteTextView.bodyFont])
+        let fonts = NSMutableAttributedString(string: view.string, attributes: [.font: bodyFont])
         var location = 0
 
         for block in blocks {
@@ -80,12 +91,10 @@ final class MarkdownHighlighter {
         view.needsDisplay = true
     }
 
-    private static let codeFont = NSFont.monospacedSystemFont(ofSize: codeSize, weight: .regular)
-
     private func applyCode(_ block: FencedBlock, text: NSString,
                            layout: NSLayoutManager, fonts: NSMutableAttributedString) {
         if block.contentRange.length > 0 {
-            fonts.addAttribute(.font, value: Self.codeFont, range: block.contentRange)
+            fonts.addAttribute(.font, value: codeFont, range: block.contentRange)
             layout.addTemporaryAttribute(.foregroundColor, value: theme.text, forCharacterRange: block.contentRange)
             for token in codeHighlighter.tokens(in: text as String, range: block.contentRange, language: block.language) {
                 layout.addTemporaryAttribute(.foregroundColor, value: token.color, forCharacterRange: token.range)
@@ -97,7 +106,7 @@ final class MarkdownHighlighter {
             fenceLines.append(text.lineRange(for: NSRange(location: NSMaxRange(block.range) - 1, length: 0)))
         }
         for line in fenceLines {
-            fonts.addAttribute(.font, value: Self.codeFont, range: line)
+            fonts.addAttribute(.font, value: codeFont, range: line)
             var end = 0
             text.getLineStart(nil, end: nil, contentsEnd: &end, for: line)
             styleMarker(NSRange(location: line.location, length: end - line.location),
@@ -114,7 +123,7 @@ final class MarkdownHighlighter {
         let line = text.substring(with: range)
         let local = NSRange(location: 0, length: range.length)
         var body = local
-        var baseFont = NoteTextView.bodyFont
+        var baseFont = bodyFont
 
         func marker(_ range: NSRange, color: NSColor) {
             styleMarker(range.offset(by: location), color: color, layout: layout)
@@ -135,7 +144,7 @@ final class MarkdownHighlighter {
             }
             marker(match.range, color: theme.muted)
             body = NSRange(location: start, length: finish - start)
-            baseFont = Self.sourceHeadingFont(level: level)
+            baseFont = level <= 2 ? headingFont : subheadingFont
             if body.length > 0 {
                 fonts.addAttribute(.font, value: baseFont, range: body.offset(by: location))
                 layout.addTemporaryAttribute(.foregroundColor, value: theme.text, forCharacterRange: body.offset(by: location))
@@ -202,8 +211,8 @@ final class MarkdownHighlighter {
             }
             let trait: NSFontTraitMask = span.opening.length == 2 ? .boldFontMask : .italicFontMask
             for (font, part) in runs {
-                let styled = font == NoteTextView.bodyFont && trait == .boldFontMask
-                    ? Self.boldFont() : NSFontManager.shared.convert(font, toHaveTrait: trait)
+                let styled = font == bodyFont && trait == .boldFontMask
+                    ? bodyBoldFont : NSFontManager.shared.convert(font, toHaveTrait: trait)
                 fonts.addAttribute(.font, value: styled, range: part)
             }
             color(trait == .boldFontMask ? theme.orange : theme.violet, span.content)
@@ -239,7 +248,7 @@ final class MarkdownHighlighter {
             let content = NSRange(location: NSMaxRange(span.opening), length: span.closing.location - NSMaxRange(span.opening))
             color(theme.cyan, content)
             layout.addTemporaryAttribute(.backgroundColor, value: theme.codeBackground, forCharacterRange: content.offset(by: offset))
-            fonts.addAttribute(.font, value: Self.codeFont, range: content.offset(by: offset))
+            fonts.addAttribute(.font, value: codeFont, range: content.offset(by: offset))
             marker(span.opening, theme.cyan)
             marker(span.closing, theme.cyan)
         }

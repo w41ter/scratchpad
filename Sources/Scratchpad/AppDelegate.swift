@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = NoteWindowController(
             store: NoteStore(), shortcut: preferences.shortcut, themeMode: themePreferences.mode,
             markdownThemeID: editorPreferences.markdownTheme,
+            editorLayout: editorPreferences.layout,
+            tabStyle: themePreferences.tabStyle, barColorMode: themePreferences.barColorMode,
             alwaysOnTop: noteWindowPreferences.alwaysOnTop
         )
         noteWindow = controller
@@ -144,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow = SettingsWindowController(
                 themeMode: themePreferences.mode,
                 markdownTheme: editorPreferences.markdownTheme,
+                editorLayout: editorPreferences.layout,
                 onRecordingChange: { [weak self] recording in
                     guard let self else { return }
                     if recording { self.hotKey?.suspend() }
@@ -155,6 +158,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onSave: { [weak self] shortcut in try self?.applyShortcut(shortcut) },
                 onThemeChange: { [weak self] mode in self?.applyThemeMode(mode) },
                 onMarkdownThemeChange: { [weak self] id in self?.applyMarkdownTheme(id) },
+                onEditorLayoutChange: { [weak self] layout in
+                    self?.editorPreferences.layout = layout
+                    self?.noteWindow?.updateEditorLayout(layout)
+                },
+                onTabStyleChange: { [weak self] style in
+                    self?.themePreferences.tabStyle = style
+                    self?.noteWindow?.updateTabStyle(style)
+                },
+                onBarColorModeChange: { [weak self] mode in
+                    self?.themePreferences.barColorMode = mode
+                    self?.noteWindow?.updateBarColorMode(mode)
+                },
                 onAlwaysOnTopChange: { [weak self] enabled in
                     self?.noteWindowPreferences.alwaysOnTop = enabled
                     self?.noteWindow?.updateAlwaysOnTop(enabled: enabled)
@@ -164,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settingsWindow?.show(shortcut: preferences.shortcut, themeMode: themePreferences.mode,
                              markdownTheme: editorPreferences.markdownTheme,
+                             tabStyle: themePreferences.tabStyle, barColorMode: themePreferences.barColorMode,
                              alwaysOnTop: noteWindowPreferences.alwaysOnTop)
     }
 

@@ -99,6 +99,66 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(window.appearance?.name, .darkAqua)
     }
 
+    func testAppearanceSettingsShowSavedChoicesAndSendIndependentChanges() throws {
+        var tabStyles: [NoteTabStyle] = []
+        var barColorModes: [NoteBarColorMode] = []
+        let controller = SettingsWindowController(
+            onRecordingChange: { _ in }, onSave: { _ in },
+            onTabStyleChange: { tabStyles.append($0) },
+            onBarColorModeChange: { barColorModes.append($0) }
+        )
+        let tabs = controller.tabStylePicker
+        let colors = controller.barColorPicker
+        XCTAssertEqual(tabs.itemTitles, ["文字", "胶囊"])
+        XCTAssertEqual(colors.itemTitles, ["跟随应用", "仅底栏跟随编辑器", "上下栏跟随编辑器"])
+        XCTAssertEqual(tabs.titleOfSelectedItem, "胶囊")
+        XCTAssertEqual(colors.titleOfSelectedItem, "跟随应用")
+
+        controller.show(shortcut: .defaultValue, tabStyle: .text, barColorMode: .footerFollowsEditor)
+        defer { controller.close() }
+        controller.selectSection(.appearance)
+        XCTAssertEqual(tabs.titleOfSelectedItem, "文字")
+        XCTAssertEqual(colors.titleOfSelectedItem, "仅底栏跟随编辑器")
+        XCTAssertTrue(tabStyles.isEmpty)
+        XCTAssertTrue(barColorModes.isEmpty)
+
+        tabs.selectItem(withTitle: "胶囊")
+        XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target))
+        XCTAssertEqual(tabStyles, [.capsule])
+        XCTAssertTrue(barColorModes.isEmpty)
+        colors.selectItem(withTitle: "上下栏跟随编辑器")
+        XCTAssertTrue(colors.sendAction(colors.action, to: colors.target))
+        XCTAssertEqual(barColorModes, [.barsFollowEditor])
+        XCTAssertEqual(tabStyles, [.capsule])
+    }
+
+    func testEditorSettingsRestoreAndApplyLayoutInScrollablePane() throws {
+        let initial = EditorLayout(horizontalInset: .medium, fontSize: 18, fontFamily: "Menlo", lineSpacing: .relaxed)
+        var changes: [EditorLayout] = []
+        let controller = SettingsWindowController(editorLayout: initial, onRecordingChange: { _ in },
+                                                  onSave: { _ in }, onEditorLayoutChange: { changes.append($0) })
+        let window = try XCTUnwrap(controller.window)
+        window.setContentSize(window.minSize)
+        controller.selectSection(.editing)
+        let root = try XCTUnwrap(window.contentView)
+        root.layoutSubtreeIfNeeded()
+        let pane = try XCTUnwrap(controller.editorFontPicker.enclosingScrollView)
+        let document = try XCTUnwrap(pane.documentView)
+        XCTAssertGreaterThan(document.bounds.height, pane.contentView.bounds.height)
+        XCTAssertEqual(pane.contentView.bounds.minY, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.horizontalInsetPicker.selectedTag(), 20)
+        XCTAssertEqual(controller.editorFontSizePicker.selectedTag(), 18)
+        XCTAssertEqual(controller.editorFontPicker.titleOfSelectedItem, "Menlo")
+        XCTAssertEqual(controller.editorLineSpacingPicker.selectedTag(), 9)
+
+        let inset = controller.horizontalInsetPicker
+        inset.selectItem(withTag: 12)
+        XCTAssertTrue(inset.sendAction(inset.action, to: inset.target))
+        XCTAssertEqual(changes, [EditorLayout(horizontalInset: .compact, fontSize: 18, fontFamily: "Menlo", lineSpacing: .relaxed)])
+        pane.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        XCTAssertGreaterThan(pane.contentView.bounds.minY, 0)
+    }
+
     func testSettingsAndStatusMenusProvideThreeModesAndInkoraMarkdownThemes() throws {
         let delegate = AppDelegate()
         let appMenu = delegate.makeApplicationMenu()
@@ -194,6 +254,58 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(controller.window?.backgroundColor, AppTheme.dark.background)
         XCTAssertEqual(editor.backgroundColor, EditorTheme.solarizedLight.background)
         XCTAssertEqual(scroll.appearance?.name, .aqua)
+    }
+
+    func testNoteBarColorsFollowEditorAcrossAppearanceChanges() throws {
+        let controller = makeController(themeMode: .light)
+        let window = try XCTUnwrap(controller.window)
+        let root = try XCTUnwrap(window.contentView)
+        root.layoutSubtreeIfNeeded()
+        let views = descendants(of: root)
+        let editor = try XCTUnwrap(views.compactMap { $0 as? NoteTextView }.first)
+        let editorHost = try XCTUnwrap(editor.enclosingScrollView?.superview)
+        let saveLabel = try XCTUnwrap(views.compactMap { $0 as? NSTextField }
+            .first { $0.stringValue == "已保存" })
+        let footer = try XCTUnwrap(saveLabel.superview?.superview)
+        let headerDivider = try XCTUnwrap(root.subviews.first { $0.frame.height == 1 })
+        let tab = try XCTUnwrap(views.compactMap { $0 as? NoteTabView }.first)
+        XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
+        XCTAssertEqual(tab.layer?.backgroundColor, AppTheme.light.tabSelection.cgColor)
+        XCTAssertNil(footer.layer?.backgroundColor)
+        XCTAssertEqual(saveLabel.textColor, AppTheme.light.secondary)
+        XCTAssertEqual(footer.frame.width, root.bounds.width)
+        XCTAssertEqual(footer.frame.minY, root.bounds.minY)
+        XCTAssertEqual(footer.frame.maxY, editorHost.frame.minY)
+
+        controller.updateMarkdownTheme(.solarizedLight)
+        controller.updateBarColorMode(.footerFollowsEditor)
+        XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
+        XCTAssertEqual(footer.layer?.backgroundColor, EditorTheme.solarizedLight.background.cgColor)
+        XCTAssertEqual(saveLabel.textColor, EditorTheme.solarizedLight.secondary)
+
+        controller.updateBarColorMode(.barsFollowEditor)
+        XCTAssertEqual(window.backgroundColor, EditorTheme.solarizedLight.background)
+        XCTAssertEqual(headerDivider.layer?.backgroundColor, NSColor.clear.cgColor)
+        XCTAssertEqual(tab.layer?.backgroundColor, NSColor.clear.cgColor)
+        XCTAssertEqual(tab.layer?.borderWidth, 1)
+        controller.updateMarkdownTheme(.deepSea)
+        let deepSea = MarkdownTheme.resolve(.deepSea, isDarkApp: false)
+        XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
+        XCTAssertEqual(tab.layer?.backgroundColor, AppTheme.light.tabSelection.cgColor)
+        XCTAssertEqual(headerDivider.layer?.backgroundColor, AppTheme.light.text.withAlphaComponent(0.085).cgColor)
+        XCTAssertEqual(footer.layer?.backgroundColor, deepSea.background.cgColor)
+        XCTAssertEqual(footer.appearance?.name, .darkAqua)
+        XCTAssertEqual(saveLabel.textColor, deepSea.secondary)
+
+        controller.updateTheme(mode: .dark)
+        XCTAssertEqual(window.backgroundColor, deepSea.background)
+        XCTAssertEqual(headerDivider.layer?.backgroundColor, NSColor.clear.cgColor)
+        controller.updateBarColorMode(.application)
+        XCTAssertEqual(window.backgroundColor, AppTheme.dark.background)
+        XCTAssertEqual(tab.layer?.backgroundColor, AppTheme.dark.tabSelection.cgColor)
+        XCTAssertNil(footer.layer?.backgroundColor)
+        XCTAssertNil(footer.appearance)
+        XCTAssertEqual(saveLabel.textColor, AppTheme.dark.secondary)
     }
 
     func testNoteWindowTopBarProvidesSettingsIconEntry() throws {
@@ -307,6 +419,46 @@ final class ThemeSettingsTests: XCTestCase {
         let paper = MarkdownTheme.resolve(.solarizedLight, isDarkApp: false)
         XCTAssertEqual(editor.backgroundColor, paper.background)
         XCTAssertEqual(editor.textColor, paper.text)
+    }
+
+    func testEditorLayoutUpdatesLiveAndAppliesToNewTabs() throws {
+        let sample = "# Heading\n\nBody **bold** and `code`"
+        try store.save(NSAttributedString(string: sample))
+        let controller = makeController(themeMode: .light)
+        let root = try XCTUnwrap(controller.window?.contentView)
+        let editor = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTextView }.first)
+        let originalID = controller.notebook.selectedID
+        let cursor = NSRange(location: 2, length: 0)
+        editor.setSelectedRange(cursor)
+        let layout = EditorLayout(horizontalInset: .compact, fontSize: 20, fontFamily: "Menlo", lineSpacing: .relaxed)
+        controller.updateEditorLayout(layout)
+        XCTAssertEqual(editor.selectedRange(), cursor)
+        XCTAssertEqual(editor.string, sample)
+        XCTAssertEqual(editor.textContainerInset, NSSize(width: 12, height: 18))
+        let storage = try XCTUnwrap(editor.textStorage)
+        for token in ["Heading", "Body", "bold"] {
+            let index = (sample as NSString).range(of: token).location
+            let font = try XCTUnwrap(storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+            XCTAssertEqual(font.familyName, "Menlo")
+            XCTAssertEqual(font.pointSize, 20)
+        }
+        let codeIndex = (sample as NSString).range(of: "code").location
+        let codeFont = try XCTUnwrap(storage.attribute(.font, at: codeIndex, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(codeFont.isFixedPitch)
+        XCTAssertEqual(codeFont.pointSize, 18, accuracy: 0.01)
+        let paragraph = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(paragraph?.lineSpacing, 9)
+        let saved = try XCTUnwrap(editor.contentForSaving())
+        XCTAssertEqual((saved.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 15)
+
+        XCTAssertTrue(controller.addTab())
+        let newEditor = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTextView }.first)
+        XCTAssertEqual(newEditor.textContainerInset.width, 12)
+        XCTAssertEqual((newEditor.typingAttributes[.font] as? NSFont)?.familyName, "Menlo")
+        controller.updateEditorLayout(.defaultValue)
+        XCTAssertTrue(controller.selectTab(originalID))
+        XCTAssertEqual(editor.textContainerInset.width, 28)
+        XCTAssertEqual(editor.selectedRange(), cursor)
     }
 
     func testFileMenuProvidesCommandTNewTabShortcut() throws {

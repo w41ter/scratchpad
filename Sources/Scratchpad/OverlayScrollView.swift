@@ -5,6 +5,7 @@ import AppKit
 final class OverlayScrollView: NSScrollView {
     let orientation: NSLayoutConstraint.Orientation
     let indicator: ScrollIndicator
+    var onScroll: (() -> Void)?
     var fadeDelay: TimeInterval = 0.8
     var indicatorColor = EditorTheme.solarizedLight.secondary {
         didSet { indicator.needsDisplay = true }
@@ -34,6 +35,7 @@ final class OverlayScrollView: NSScrollView {
             if self.lastOrigin != self.contentView.bounds.origin {
                 self.lastOrigin = self.contentView.bounds.origin
                 self.flashIndicator()
+                self.onScroll?()
             }
         }
     }

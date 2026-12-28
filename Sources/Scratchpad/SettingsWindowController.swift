@@ -220,9 +220,19 @@ final class WindowAppearancePicker: NSView {
     }
 }
 
+private final class EditorSettingsPane: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     let recorder = ShortcutRecorderButton()
     let themeTabs = WindowAppearancePicker()
+    let tabStylePicker = NSPopUpButton()
+    let barColorPicker = NSPopUpButton()
+    let horizontalInsetPicker = NSPopUpButton()
+    let editorFontPicker = NSPopUpButton()
+    let editorFontSizePicker = NSPopUpButton()
+    let editorLineSpacingPicker = NSPopUpButton()
     let alwaysOnTopSwitch = NSSwitch()
     private(set) var selectedSection: SettingsSection = .general
 
@@ -235,6 +245,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let message = NSTextField(wrappingLabelWithString: "点击快捷键后录入新的组合，按 Esc 取消录入。")
     private let shortcutLabel = NSTextField(labelWithString: "全局快捷键")
     private let appearanceLabel = NSTextField(labelWithString: "窗口主体")
+    private let tabStyleLabel = NSTextField(labelWithString: "Tab 样式")
+    private let barColorLabel = NSTextField(labelWithString: "上下栏配色")
     private let alwaysOnTopLabel = NSTextField(labelWithString: "始终置顶")
     private(set) var themeCards: [MarkdownThemeID: MarkdownThemeCard] = [:]
     private let followAppearance = NSButton(checkboxWithTitle: "跟随应用外观", target: nil, action: nil)
@@ -245,9 +257,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var cards: [SurfaceView] = []
     private var mode: ThemeMode
     private var markdownTheme: MarkdownThemeID
+    private var editorLayout: EditorLayout
     private let onSave: (KeyboardShortcut) throws -> Void
     private let onThemeChange: ((ThemeMode) -> Void)?
     private let onMarkdownThemeChange: ((MarkdownThemeID) -> Void)?
+    private let onEditorLayoutChange: ((EditorLayout) -> Void)?
+    private let onTabStyleChange: ((NoteTabStyle) -> Void)?
+    private let onBarColorModeChange: ((NoteBarColorMode) -> Void)?
     private let onAlwaysOnTopChange: ((Bool) -> Void)?
     private let onRecordingChange: (Bool) -> Void
     private var savedShortcut: KeyboardShortcut = .defaultValue
@@ -257,17 +273,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     init(themeMode: ThemeMode = .system,
          markdownTheme: MarkdownThemeID = .auto,
+         editorLayout: EditorLayout = .defaultValue,
          onRecordingChange: @escaping (Bool) -> Void,
          onSave: @escaping (KeyboardShortcut) throws -> Void,
          onThemeChange: ((ThemeMode) -> Void)? = nil,
          onMarkdownThemeChange: ((MarkdownThemeID) -> Void)? = nil,
+         onEditorLayoutChange: ((EditorLayout) -> Void)? = nil,
+         onTabStyleChange: ((NoteTabStyle) -> Void)? = nil,
+         onBarColorModeChange: ((NoteBarColorMode) -> Void)? = nil,
          onAlwaysOnTopChange: ((Bool) -> Void)? = nil) {
         mode = themeMode
         theme = AppTheme.resolve(mode: themeMode)
         self.markdownTheme = markdownTheme
+        self.editorLayout = editorLayout
         self.onSave = onSave
         self.onThemeChange = onThemeChange
         self.onMarkdownThemeChange = onMarkdownThemeChange
+        self.onEditorLayoutChange = onEditorLayoutChange
+        self.onTabStyleChange = onTabStyleChange
+        self.onBarColorModeChange = onBarColorModeChange
         self.onAlwaysOnTopChange = onAlwaysOnTopChange
         self.onRecordingChange = onRecordingChange
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 782, height: 640),
@@ -296,10 +320,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func show(shortcut: KeyboardShortcut, themeMode: ThemeMode? = nil, markdownTheme: MarkdownThemeID? = nil,
-              alwaysOnTop: Bool? = nil) {
+              tabStyle: NoteTabStyle? = nil, barColorMode: NoteBarColorMode? = nil, alwaysOnTop: Bool? = nil) {
         recorder.stopRecording()
         if let themeMode { updateTheme(mode: themeMode) }
         if let markdownTheme { updateMarkdownTheme(markdownTheme) }
+        if let tabStyle { tabStylePicker.selectItem(withTitle: tabStyle.title) }
+        if let barColorMode { barColorPicker.selectItem(withTitle: barColorMode.title) }
         if let alwaysOnTop { alwaysOnTopSwitch.state = alwaysOnTop ? .on : .off }
         savedShortcut = shortcut
         recorder.shortcut = shortcut
@@ -375,6 +401,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func selectMarkdownTheme(_ id: MarkdownThemeID) {
         updateMarkdownTheme(id)
         onMarkdownThemeChange?(id)
+    }
+
+    @objc private func editorLayoutChanged() {
+        guard let inset = EditorLayout.HorizontalInset(rawValue: horizontalInsetPicker.selectedTag()),
+              let spacing = EditorLayout.LineSpacing(rawValue: editorLineSpacingPicker.selectedTag()) else { return }
+        editorLayout = EditorLayout(horizontalInset: inset, fontSize: editorFontSizePicker.selectedTag(),
+                                    fontFamily: editorFontPicker.selectedItem?.representedObject as? String,
+                                    lineSpacing: spacing)
+        onEditorLayoutChange?(editorLayout)
+    }
+
+    @objc private func tabStyleChanged() {
+        guard let raw = tabStylePicker.selectedItem?.representedObject as? String,
+              let style = NoteTabStyle(rawValue: raw) else { return }
+        onTabStyleChange?(style)
+    }
+
+    @objc private func barColorModeChanged() {
+        guard let raw = barColorPicker.selectedItem?.representedObject as? String,
+              let mode = NoteBarColorMode(rawValue: raw) else { return }
+        onBarColorModeChange?(mode)
     }
 
     @objc private func alwaysOnTopChanged() {
@@ -489,6 +536,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             self?.onThemeChange?(selected)
         }
 
+        tabStylePicker.addItems(withTitles: NoteTabStyle.allCases.map(\.title))
+        for (item, style) in zip(tabStylePicker.itemArray, NoteTabStyle.allCases) {
+            item.representedObject = style.rawValue
+        }
+        tabStylePicker.selectItem(withTitle: NoteTabStyle.capsule.title)
+        tabStylePicker.target = self
+        tabStylePicker.action = #selector(tabStyleChanged)
+        tabStylePicker.setAccessibilityLabel(tabStyleLabel.stringValue)
+
+        barColorPicker.addItems(withTitles: NoteBarColorMode.allCases.map(\.title))
+        for (item, mode) in zip(barColorPicker.itemArray, NoteBarColorMode.allCases) {
+            item.representedObject = mode.rawValue
+        }
+        barColorPicker.selectItem(withTitle: NoteBarColorMode.application.title)
+        barColorPicker.target = self
+        barColorPicker.action = #selector(barColorModeChanged)
+        barColorPicker.setAccessibilityLabel(barColorLabel.stringValue)
+        barColorPicker.toolTip = "应用与编辑区明暗一致时，标题栏可跟随编辑器配色"
+
         followAppearance.font = .systemFont(ofSize: 14)
         followAppearance.target = self
         followAppearance.action = #selector(followAppearanceChanged)
@@ -501,15 +567,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         alwaysOnTopSwitch.setAccessibilityLabel(alwaysOnTopLabel.stringValue)
         alwaysOnTopSwitch.toolTip = "让便签窗口浮在其他应用的普通窗口上方"
 
-        for label in [shortcutLabel, appearanceLabel, alwaysOnTopLabel] {
+        for label in [shortcutLabel, appearanceLabel, tabStyleLabel, barColorLabel, alwaysOnTopLabel] {
             label.font = .systemFont(ofSize: 15, weight: .medium)
             label.textColor = theme.text
             titleLabels.append(label)
         }
     }
 
-    private func makePane(title: String) -> (NSView, NSStackView) {
-        let pane = NSView()
+    private func makePane(title: String, in pane: NSView = NSView()) -> (NSView, NSStackView) {
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 25, weight: .semibold)
         titleLabel.textColor = theme.text
@@ -591,10 +656,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func buildAppearancePane() -> NSView {
         let (pane, stack) = makePane(title: SettingsSection.appearance.title)
         let card = makeCard(makeRow(appearanceLabel, control: themeTabs), height: 56)
+        let tabStyleCard = makeCard(makeRow(tabStyleLabel, control: tabStylePicker))
+        let barColorCard = makeCard(makeRow(barColorLabel, control: barColorPicker))
         let description = NSTextField(wrappingLabelWithString: "使用系统、浅色或深色外观。编辑区配色可在「编辑器」中单独选择。")
         description.font = .systemFont(ofSize: 14)
         subtitleLabels.append(description)
-        for view in [card, description] {
+        for view in [card, description, tabStyleCard, barColorCard] {
             stack.addArrangedSubview(view)
             view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -602,7 +669,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func buildEditingPane() -> NSView {
-        let (pane, stack) = makePane(title: SettingsSection.editing.title)
+        let (pane, stack) = makePane(title: SettingsSection.editing.title, in: EditorSettingsPane())
+        configureEditorLayoutPickers()
+        stack.addArrangedSubview(sectionHeader("排版"))
+        for (title, picker) in [
+            ("左右留白", horizontalInsetPicker), ("字体", editorFontPicker),
+            ("字号", editorFontSizePicker), ("行距", editorLineSpacingPicker)
+        ] {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 15, weight: .medium)
+            titleLabels.append(label)
+            picker.setAccessibilityLabel(title)
+            picker.target = self
+            picker.action = #selector(editorLayoutChanged)
+            let card = makeCard(makeRow(label, control: picker), height: 40)
+            stack.addArrangedSubview(card)
+            card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
         let paletteHeader = makeRow(sectionHeader("编辑区配色"), control: followAppearance)
         stack.addArrangedSubview(paletteHeader)
         paletteHeader.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -628,6 +712,49 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             stack.setCustomSpacing(20, after: row)
         }
-        return pane
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.scrollerStyle = .overlay
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        pane.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = pane
+        NSLayoutConstraint.activate([
+            pane.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            pane.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            pane.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            stack.bottomAnchor.constraint(equalTo: pane.bottomAnchor, constant: -24)
+        ])
+        return scroll
+    }
+
+    private func configureEditorLayoutPickers() {
+        for inset in EditorLayout.HorizontalInset.allCases {
+            horizontalInsetPicker.addItem(withTitle: inset.title)
+            horizontalInsetPicker.lastItem?.tag = inset.rawValue
+        }
+        horizontalInsetPicker.selectItem(withTag: editorLayout.horizontalInset.rawValue)
+        editorFontPicker.addItem(withTitle: "系统字体")
+        for family in NSFontManager.shared.availableFontFamilies.sorted(by: {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }) {
+            editorFontPicker.addItem(withTitle: family)
+            editorFontPicker.lastItem?.representedObject = family
+        }
+        editorFontPicker.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
+        if let family = editorLayout.fontFamily, editorFontPicker.item(withTitle: family) != nil {
+            editorFontPicker.selectItem(withTitle: family)
+        }
+        for size in EditorLayout.fontSizes {
+            editorFontSizePicker.addItem(withTitle: "\(size) pt")
+            editorFontSizePicker.lastItem?.tag = size
+        }
+        editorFontSizePicker.selectItem(withTag: editorLayout.fontSize)
+        for spacing in EditorLayout.LineSpacing.allCases {
+            editorLineSpacingPicker.addItem(withTitle: spacing.title)
+            editorLineSpacingPicker.lastItem?.tag = spacing.rawValue
+        }
+        editorLineSpacingPicker.selectItem(withTag: editorLayout.lineSpacing.rawValue)
     }
 }

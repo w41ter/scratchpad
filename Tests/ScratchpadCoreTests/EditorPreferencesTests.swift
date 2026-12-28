@@ -35,4 +35,17 @@ final class EditorPreferencesTests: XCTestCase {
         XCTAssertEqual(MarkdownThemeID.inkNight.isDark, true)
         XCTAssertEqual(MarkdownThemeID.deepSea.isDark, true)
     }
+
+    func testEditorLayoutDefaultsAndPersists() throws {
+        let suite = "EditorLayoutTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = EditorPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.layout, EditorLayout(horizontalInset: .wide, fontSize: 15, lineSpacing: .standard))
+        let customized = EditorLayout(horizontalInset: .compact, fontSize: 19, fontFamily: "Menlo", lineSpacing: .relaxed)
+        preferences.layout = customized
+        XCTAssertEqual(EditorPreferences(defaults: defaults).layout, customized)
+        preferences.layout = .defaultValue
+        XCTAssertEqual(EditorPreferences(defaults: defaults).layout, .defaultValue)
+    }
 }

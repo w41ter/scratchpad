@@ -232,6 +232,17 @@ final class NoteTabTests: XCTestCase {
         for (previous, next) in zip(tabs, tabs.dropFirst()) {
             XCTAssertEqual(next.frame.minX - previous.frame.maxX, 4, accuracy: 0.5)
         }
+        scroll.scroll(to: 0)
+        let first = tabs[0]
+        let second = tabs[1]
+        try sendMouse(.mouseMoved, at: nameCenter(of: first), in: first)
+        XCTAssertFalse(first.closeButton.isHidden)
+        XCTAssertTrue(second.closeButton.isHidden)
+        scroll.scroll(to: second.frame.minX - first.frame.minX)
+        XCTAssertTrue(first.closeButton.isHidden)
+        XCTAssertFalse(second.closeButton.isHidden)
+        scroll.scroll(to: scroll.scrollableDistance)
+
         let plus = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NSButton }
             .first { $0.accessibilityLabel() == "新建便签" })
         let nameRect = root.convert(last.nameButton.bounds, from: last.nameButton)
@@ -248,37 +259,84 @@ final class NoteTabTests: XCTestCase {
         let controller = makeController()
         let first = controller.notebook.selectedID
         XCTAssertTrue(controller.addTab())
+        controller.showAndFocus()
         let tabs = tabViews(in: controller)
         let selected = try XCTUnwrap(tabs.first { $0.id == controller.notebook.selectedID })
         let inactive = try XCTUnwrap(tabs.first { $0.id == first })
         let theme = AppTheme.light
+        let editorPoint = NSPoint(x: nameCenter(of: inactive).x, y: nameCenter(of: inactive).y - 60)
+        try sendMouse(.mouseMoved, at: editorPoint, in: inactive)
         XCTAssertEqual(selected.nameButton.contentTintColor, theme.text)
         XCTAssertEqual(inactive.nameButton.contentTintColor, theme.secondary)
         XCTAssertEqual(selected.nameButton.font, .systemFont(ofSize: 12, weight: .semibold))
         XCTAssertEqual(inactive.nameButton.font, .systemFont(ofSize: 12, weight: .regular))
-        let entered = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
-            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
-        let exited = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
-            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         for tab in tabs {
-            tab.mouseExited(with: exited)
             let frame = tab.frame
             let nameFrame = tab.nameButton.frame
             XCTAssertTrue(tab.closeButton.isHidden)
             XCTAssertEqual(tab.nameButton.frame.midX, tab.bounds.midX, accuracy: 0.5)
             let idle: NSColor = tab === selected ? theme.tabSelection : .clear
             XCTAssertEqual(tab.layer?.backgroundColor, idle.cgColor)
-            tab.mouseEntered(with: entered)
+            try sendMouse(.mouseMoved, at: nameCenter(of: tab), in: tab)
             XCTAssertFalse(tab.closeButton.isHidden)
             let hovered: NSColor = tab === selected ? theme.tabSelection : theme.tabHover
             XCTAssertEqual(tab.layer?.backgroundColor, hovered.cgColor)
             XCTAssertEqual(tab.frame, frame)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
             XCTAssertEqual(tab.closeButton.frame.minX - tab.nameButton.frame.maxX, 2, accuracy: 0.5)
-            tab.mouseExited(with: exited)
+            try sendMouse(.mouseMoved, at: editorPoint, in: tab)
             XCTAssertTrue(tab.closeButton.isHidden)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
         }
+
+        controller.updateTabStyle(.text)
+        XCTAssertEqual(tabViews(in: controller).map(ObjectIdentifier.init), tabs.map(ObjectIdentifier.init))
+        XCTAssertEqual(inactive.nameButton.font, .systemFont(ofSize: 12, weight: .light))
+        for tab in tabs {
+            XCTAssertEqual(tab.layer?.cornerRadius, 0)
+            XCTAssertEqual(tab.layer?.borderWidth, 0)
+            XCTAssertEqual(tab.layer?.backgroundColor, NSColor.clear.cgColor)
+            try sendMouse(.mouseMoved, at: nameCenter(of: tab), in: tab)
+            XCTAssertEqual(tab.layer?.backgroundColor, NSColor.clear.cgColor)
+            XCTAssertEqual(tab.nameButton.contentTintColor, theme.text)
+            XCTAssertFalse(tab.closeButton.isHidden)
+            try sendMouse(.mouseMoved, at: editorPoint, in: tab)
+            XCTAssertTrue(tab.closeButton.isHidden)
+        }
+        XCTAssertEqual(inactive.nameButton.contentTintColor, theme.secondary)
+        controller.updateTabStyle(.capsule)
+        XCTAssertEqual(selected.layer?.cornerRadius, 13)
+        XCTAssertEqual(selected.layer?.borderWidth, 1)
+        XCTAssertEqual(selected.layer?.backgroundColor, theme.tabSelection.cgColor)
+    }
+
+    func testPointerStaysWithHoveredTabWhenSelectionChanges() throws {
+        let controller = makeController()
+        let first = controller.notebook.selectedID
+        XCTAssertTrue(controller.addTab())
+        let second = controller.notebook.selectedID
+        controller.updateTabStyle(.text)
+        controller.showAndFocus()
+        let original = try XCTUnwrap(tabViews(in: controller).first { $0.id == first })
+        let point = nameCenter(of: original)
+        try sendMouse(.mouseMoved, at: point, in: original)
+        try clickName(of: original)
+        XCTAssertEqual(controller.notebook.selectedID, first)
+
+        let tabs = tabViews(in: controller)
+        let selected = try XCTUnwrap(tabs.first { $0.id == first })
+        let inactive = try XCTUnwrap(tabs.first { $0.id == second })
+        XCTAssertFalse(selected.closeButton.isHidden)
+        XCTAssertTrue(inactive.closeButton.isHidden)
+        XCTAssertEqual(inactive.nameButton.contentTintColor, AppTheme.light.secondary)
+
+        try sendMouse(.mouseMoved, at: nameCenter(of: inactive), in: inactive)
+        XCTAssertTrue(selected.closeButton.isHidden)
+        XCTAssertFalse(inactive.closeButton.isHidden)
+        XCTAssertEqual(inactive.nameButton.contentTintColor, AppTheme.light.text)
+        try sendMouse(.mouseMoved, at: NSPoint(x: point.x, y: point.y - 60), in: inactive)
+        XCTAssertTrue(inactive.closeButton.isHidden)
+        XCTAssertEqual(inactive.nameButton.contentTintColor, AppTheme.light.secondary)
     }
 
     func testRenameFieldExpandsAndRestoresWidthOnCancel() throws {

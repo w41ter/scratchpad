@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 
 /// Keep a separate text system so selection, scrolling and undo belong to each tab.
 final class NoteEditorSession {
@@ -6,7 +7,7 @@ final class NoteEditorSession {
     let scroll = OverlayScrollView(orientation: .vertical)
     var savedScrollOrigin: NSPoint?
 
-    init(content: NSAttributedString, theme: EditorTheme = .solarizedLight,
+    init(content: NSAttributedString, theme: EditorTheme = .solarizedLight, layout: EditorLayout = .defaultValue,
          delegate: NSTextViewDelegate?, onPasteError: @escaping (Error) -> Void) {
         scroll.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
         scroll.indicatorColor = theme.secondary
@@ -36,7 +37,7 @@ final class NoteEditorSession {
         editor.autoresizingMask = [.width]
         editor.minSize = .zero
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        editor.textContainerInset = NSSize(width: 28, height: 18)
+        editor.textContainerInset = NSSize(width: CGFloat(EditorLayout.defaultValue.horizontalInset.rawValue), height: 18)
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.containerSize = NSSize(width: 580, height: CGFloat.greatestFiniteMagnitude)
@@ -48,10 +49,16 @@ final class NoteEditorSession {
         editor.typingAttributes = editor.bodyAttributes
         editor.onPasteError = onPasteError
         scroll.documentView = editor
+        editor.apply(layout: layout)
         editor.textStorage?.setAttributedString(content)
         editor.normalizeTextStyle()
         editor.fitImagesToWidth()
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+    }
+
+    func apply(layout: EditorLayout) {
+        editor.apply(layout: layout)
+        editor.fitImagesToWidth()
     }
 
     func apply(theme: EditorTheme) {

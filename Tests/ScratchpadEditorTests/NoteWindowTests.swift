@@ -132,10 +132,11 @@ final class NoteWindowTests: XCTestCase {
             to: URL(fileURLWithPath: "/private/tmp/scratchpad-v032-preview.png")
         )
         let tab = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTabView }.first)
-        let entered = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
+        let point = tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
+        let moved = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point,
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, trackingNumber: 0, userData: nil))
-        tab.mouseEntered(with: entered)
+            eventNumber: 0, clickCount: 0, pressure: 0))
+        window.sendEvent(moved)
         root.cacheDisplay(in: root.bounds, to: rep)
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(
             to: URL(fileURLWithPath: "/private/tmp/scratchpad-tabs-hover.png")

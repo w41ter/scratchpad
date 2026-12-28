@@ -15,9 +15,37 @@ public enum ThemeMode: String, Codable, CaseIterable {
     }
 }
 
+public enum NoteTabStyle: String, CaseIterable {
+    case text
+    case capsule
+
+    public var title: String {
+        switch self {
+        case .text: return "文字"
+        case .capsule: return "胶囊"
+        }
+    }
+}
+
+public enum NoteBarColorMode: String, CaseIterable {
+    case application
+    case footerFollowsEditor
+    case barsFollowEditor
+
+    public var title: String {
+        switch self {
+        case .application: return "跟随应用"
+        case .footerFollowsEditor: return "仅底栏跟随编辑器"
+        case .barsFollowEditor: return "上下栏跟随编辑器"
+        }
+    }
+}
+
 public final class ThemePreferences {
     private let defaults: UserDefaults
     private let key = "themeMode"
+    private let tabStyleKey = "noteTabStyle"
+    private let barColorModeKey = "noteBarColorMode"
 
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -32,5 +60,15 @@ public final class ThemePreferences {
             }
         }
         set { defaults.set(newValue.rawValue, forKey: key) }
+    }
+
+    public var tabStyle: NoteTabStyle {
+        get { defaults.string(forKey: tabStyleKey).flatMap(NoteTabStyle.init(rawValue:)) ?? .capsule }
+        set { defaults.set(newValue.rawValue, forKey: tabStyleKey) }
+    }
+
+    public var barColorMode: NoteBarColorMode {
+        get { defaults.string(forKey: barColorModeKey).flatMap(NoteBarColorMode.init(rawValue:)) ?? .application }
+        set { defaults.set(newValue.rawValue, forKey: barColorModeKey) }
     }
 }
