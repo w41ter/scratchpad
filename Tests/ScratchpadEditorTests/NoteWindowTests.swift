@@ -172,7 +172,10 @@ final class NoteWindowTests: XCTestCase {
         XCTAssertTrue(window.performKeyEquivalent(with: shortcut))
         XCTAssertNil(window.attachedSheet)
         let preview = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.title == "Mermaid 预览" })
+        defer { if preview.isVisible { preview.close() } }
         let close = try XCTUnwrap(preview.standardWindowButton(.closeButton))
+        XCTAssertEqual(preview.level, .normal)
+        XCTAssertEqual(window.level, .floating)
         XCTAssertTrue(preview.isMovable)
         XCTAssertTrue(preview.styleMask.contains(.resizable))
         XCTAssertTrue(window.firstResponder === editor)
@@ -189,6 +192,17 @@ final class NoteWindowTests: XCTestCase {
             getComputedStyle(document.querySelector("#diagram")).transform;
             """, in: webView))
         XCTAssertNotEqual(zoomed, "none")
+
+        let hideButton = try XCTUnwrap(controls.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("隐藏 ") })
+        hideButton.performClick(nil)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertTrue(preview.isVisible)
+        controller.showAndFocus()
+
+        window.performClose(nil)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertTrue(preview.isVisible)
+        controller.showAndFocus()
 
         editor.insertText("新增一行 😀\n", replacementRange: NSRange(location: 0, length: 0))
         editor.insertText("Updated First", replacementRange: range(of: "First"))
