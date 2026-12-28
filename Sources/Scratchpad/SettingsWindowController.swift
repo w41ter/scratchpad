@@ -250,17 +250,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let alwaysOnTopLabel = NSTextField(labelWithString: "始终置顶")
     private(set) var themeCards: [MarkdownThemeID: MarkdownThemeCard] = [:]
     private let followAppearance = NSButton(checkboxWithTitle: "跟随应用外观", target: nil, action: nil)
+    private let preferredThemeRows = NSStackView()
+    private let lightThemePicker = NSPopUpButton()
+    private let darkThemePicker = NSPopUpButton()
+    private let customThemeRow = NSStackView()
+    private let customThemePicker = NSPopUpButton()
+    private let editCustomThemeButton = NSButton(title: "编辑…", target: nil, action: nil)
+    private let deleteCustomThemeButton = NSButton(title: "删除…", target: nil, action: nil)
+    private var customThemeEditor: CustomMarkdownThemeEditor?
     private let rootView = NSView()
     private var titleLabels: [NSTextField] = []
     private var subtitleLabels: [NSTextField] = []
     private var theme: AppTheme
     private var cards: [SurfaceView] = []
     private var mode: ThemeMode
-    private var markdownTheme: MarkdownThemeID
+    private var markdownThemes: MarkdownThemeConfiguration
     private var editorLayout: EditorLayout
     private let onSave: (KeyboardShortcut) throws -> Void
     private let onThemeChange: ((ThemeMode) -> Void)?
-    private let onMarkdownThemeChange: ((MarkdownThemeID) -> Void)?
+    private let onMarkdownThemesChange: ((MarkdownThemeConfiguration) -> Void)?
     private let onEditorLayoutChange: ((EditorLayout) -> Void)?
     private let onTabStyleChange: ((NoteTabStyle) -> Void)?
     private let onBarColorModeChange: ((NoteBarColorMode) -> Void)?
@@ -272,23 +280,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private enum MessageRole { case hint, error, success }
 
     init(themeMode: ThemeMode = .system,
-         markdownTheme: MarkdownThemeID = .auto,
+         markdownThemes: MarkdownThemeConfiguration = .init(),
          editorLayout: EditorLayout = .defaultValue,
          onRecordingChange: @escaping (Bool) -> Void,
          onSave: @escaping (KeyboardShortcut) throws -> Void,
          onThemeChange: ((ThemeMode) -> Void)? = nil,
-         onMarkdownThemeChange: ((MarkdownThemeID) -> Void)? = nil,
+         onMarkdownThemesChange: ((MarkdownThemeConfiguration) -> Void)? = nil,
          onEditorLayoutChange: ((EditorLayout) -> Void)? = nil,
          onTabStyleChange: ((NoteTabStyle) -> Void)? = nil,
          onBarColorModeChange: ((NoteBarColorMode) -> Void)? = nil,
          onAlwaysOnTopChange: ((Bool) -> Void)? = nil) {
         mode = themeMode
         theme = AppTheme.resolve(mode: themeMode)
-        self.markdownTheme = markdownTheme
+        self.markdownThemes = markdownThemes
         self.editorLayout = editorLayout
         self.onSave = onSave
         self.onThemeChange = onThemeChange
-        self.onMarkdownThemeChange = onMarkdownThemeChange
+        self.onMarkdownThemesChange = onMarkdownThemesChange
         self.onEditorLayoutChange = onEditorLayoutChange
         self.onTabStyleChange = onTabStyleChange
         self.onBarColorModeChange = onBarColorModeChange
@@ -319,11 +327,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func show(shortcut: KeyboardShortcut, themeMode: ThemeMode? = nil, markdownTheme: MarkdownThemeID? = nil,
+    func show(shortcut: KeyboardShortcut, themeMode: ThemeMode? = nil, markdownThemes: MarkdownThemeConfiguration? = nil,
               tabStyle: NoteTabStyle? = nil, barColorMode: NoteBarColorMode? = nil, alwaysOnTop: Bool? = nil) {
         recorder.stopRecording()
         if let themeMode { updateTheme(mode: themeMode) }
-        if let markdownTheme { updateMarkdownTheme(markdownTheme) }
+        if let markdownThemes { updateMarkdownThemes(markdownThemes) }
         if let tabStyle { tabStylePicker.selectItem(withTitle: tabStyle.title) }
         if let barColorMode { barColorPicker.selectItem(withTitle: barColorMode.title) }
         if let alwaysOnTop { alwaysOnTopSwitch.state = alwaysOnTop ? .on : .off }
@@ -341,9 +349,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 
-    func updateMarkdownTheme(_ id: MarkdownThemeID) {
-        markdownTheme = id
-        refreshThemeCards()
+    func updateMarkdownThemes(_ configuration: MarkdownThemeConfiguration) {
+        guard configuration != markdownThemes else { return }
+        markdownThemes = configuration
+        refreshMarkdownThemes()
     }
 
     func updateTheme(mode: ThemeMode) {
@@ -359,15 +368,54 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         for button in sidebarButtons.values { button.theme = theme }
         for card in cards { card.apply(fill: theme.surface, border: theme.border) }
         message.textColor = color(for: messageRole)
-        refreshThemeCards()
+        refreshMarkdownThemes()
         themeTabs.update(mode: mode, theme: theme)
     }
 
-    private func refreshThemeCards() {
-        followAppearance.state = markdownTheme == .auto ? .on : .off
-        let selected = markdownTheme == .auto ? (theme.isDark ? MarkdownThemeID.inkNight : .xuanPaper) : markdownTheme
+    private func refreshMarkdownThemes() {
+        let followsAppearance = markdownThemes.selection == .automatic
+        let selected = markdownThemes.effectiveTheme(isDark: theme.isDark)
+        followAppearance.state = followsAppearance ? .on : .off
+        preferredThemeRows.isHidden = !followsAppearance
+        for (isDark, picker) in [(false, lightThemePicker), (true, darkThemePicker)] {
+            updateThemePicker(picker, choices: markdownThemes.choices(isDark: isDark),
+                              selection: markdownThemes.preferredTheme(isDark: isDark))
+        }
         for card in themeCards.values {
-            card.update(appTheme: theme, selected: card.themeID == selected)
+            card.update(appTheme: theme, selected: selected == .preset(card.themeID))
+        }
+        customThemeRow.isHidden = markdownThemes.customThemes.isEmpty
+        updateThemePicker(customThemePicker, choices: markdownThemes.customThemes.map { .custom($0.id) },
+                          selection: selected, placeholder: "选择自定义主题")
+        editCustomThemeButton.isEnabled = selectedCustomTheme != nil
+        deleteCustomThemeButton.isEnabled = selectedCustomTheme != nil
+    }
+
+    private var selectedCustomTheme: CustomMarkdownTheme? {
+        guard case .custom(let id) = markdownThemes.effectiveTheme(isDark: theme.isDark) else { return nil }
+        return markdownThemes.customTheme(id)
+    }
+
+    private func updateThemePicker(_ picker: NSPopUpButton, choices: [MarkdownThemeSelection],
+                                   selection: MarkdownThemeSelection, placeholder: String? = nil) {
+        picker.removeAllItems()
+        if let placeholder {
+            picker.addItem(withTitle: placeholder)
+            picker.item(at: 0)?.isEnabled = false
+        }
+        picker.menu?.autoenablesItems = false
+        for choice in choices {
+            let title: String
+            switch choice {
+            case .preset(let id): title = id.title
+            case .custom(let id):
+                guard let custom = markdownThemes.customTheme(id) else { continue }
+                title = custom.name
+            }
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.representedObject = choice.rawValue
+            picker.menu?.addItem(item)
+            if choice == selection { picker.select(item) }
         }
     }
 
@@ -391,16 +439,84 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func markdownThemeChanged(_ sender: MarkdownThemeCard) {
-        selectMarkdownTheme(sender.themeID)
+        selectMarkdownTheme(.preset(sender.themeID))
     }
 
     @objc private func followAppearanceChanged() {
-        selectMarkdownTheme(followAppearance.state == .on ? .auto : (theme.isDark ? .inkNight : .xuanPaper))
+        selectMarkdownTheme(followAppearance.state == .on ? .automatic : markdownThemes.effectiveTheme(isDark: theme.isDark))
     }
 
-    private func selectMarkdownTheme(_ id: MarkdownThemeID) {
-        updateMarkdownTheme(id)
-        onMarkdownThemeChange?(id)
+    private func selectMarkdownTheme(_ selection: MarkdownThemeSelection) {
+        var configuration = markdownThemes
+        configuration.select(selection)
+        saveMarkdownThemes(configuration)
+    }
+
+    private func saveMarkdownThemes(_ configuration: MarkdownThemeConfiguration) {
+        updateMarkdownThemes(configuration)
+        onMarkdownThemesChange?(configuration)
+    }
+
+    @objc private func preferredThemeChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let choice = MarkdownThemeSelection(rawValue: raw) else { return }
+        var configuration = markdownThemes
+        configuration.setPreferredTheme(choice, isDark: sender === darkThemePicker)
+        saveMarkdownThemes(configuration)
+    }
+
+    @objc private func customThemeChanged(_ sender: NSPopUpButton) {
+        guard let raw = sender.selectedItem?.representedObject as? String,
+              let choice = MarkdownThemeSelection(rawValue: raw) else { return }
+        selectMarkdownTheme(choice)
+    }
+
+    @objc private func copyMarkdownTheme() {
+        let source = markdownThemes.effectiveTheme(isDark: theme.isDark)
+        let copy: CustomMarkdownTheme
+        switch source {
+        case .preset(let id):
+            copy = CustomMarkdownTheme(name: "\(id.title) 副本", base: id)
+        case .custom(let id):
+            guard let theme = markdownThemes.customTheme(id) else { return }
+            copy = CustomMarkdownTheme(name: "\(theme.name) 副本", base: theme.base, colors: theme.colors)
+        }
+        showThemeEditor(copy, isNew: true)
+    }
+
+    @objc private func editMarkdownTheme() {
+        guard let theme = selectedCustomTheme else { return }
+        showThemeEditor(theme, isNew: false)
+    }
+
+    private func showThemeEditor(_ theme: CustomMarkdownTheme, isNew: Bool) {
+        guard let window, window.attachedSheet == nil else { return }
+        let editor = CustomMarkdownThemeEditor(theme: theme, layout: editorLayout, isNew: isNew)
+        guard let sheet = editor.window else { return }
+        customThemeEditor = editor
+        window.beginSheet(sheet) { [weak self, weak editor] response in
+            guard let self else { return }
+            defer { self.customThemeEditor = nil }
+            guard response == .OK, let draft = editor?.draft else { return }
+            var configuration = self.markdownThemes
+            configuration.save(draft)
+            if isNew { configuration.select(.custom(draft.id)) }
+            self.saveMarkdownThemes(configuration)
+        }
+    }
+
+    @objc private func deleteMarkdownTheme() {
+        guard let window, window.attachedSheet == nil, let theme = selectedCustomTheme else { return }
+        let alert = NSAlert()
+        alert.messageText = "删除「\(theme.name)」？"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "删除").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn else { return }
+            var configuration = self.markdownThemes
+            configuration.remove(theme.id)
+            self.saveMarkdownThemes(configuration)
+        }
     }
 
     @objc private func editorLayoutChanged() {
@@ -558,7 +674,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         followAppearance.font = .systemFont(ofSize: 14)
         followAppearance.target = self
         followAppearance.action = #selector(followAppearanceChanged)
-        followAppearance.toolTip = "浅色使用宣纸，深色使用墨夜"
 
 
         alwaysOnTopSwitch.state = .on
@@ -690,7 +805,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let paletteHeader = makeRow(sectionHeader("编辑区配色"), control: followAppearance)
         stack.addArrangedSubview(paletteHeader)
         paletteHeader.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        stack.setCustomSpacing(16, after: paletteHeader)
+        buildCustomThemeControls(in: stack)
 
         for (dark, title) in [(false, "浅色主题"), (true, "深色主题")] {
             let header = sectionHeader(title)
@@ -727,6 +842,41 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             stack.bottomAnchor.constraint(equalTo: pane.bottomAnchor, constant: -24)
         ])
         return scroll
+    }
+
+    private func buildCustomThemeControls(in stack: NSStackView) {
+        preferredThemeRows.orientation = .vertical
+        preferredThemeRows.alignment = .width
+        preferredThemeRows.spacing = 6
+        for (title, picker) in [("浅色时使用", lightThemePicker), ("深色时使用", darkThemePicker)] {
+            picker.target = self
+            picker.action = #selector(preferredThemeChanged(_:))
+            picker.setAccessibilityLabel(title)
+            preferredThemeRows.addArrangedSubview(makeRow(sectionHeader(title), control: picker))
+        }
+
+        let copy = NSButton(title: "复制并编辑…", target: self, action: #selector(copyMarkdownTheme))
+        copy.toolTip = "复制当前正在使用的编辑器主题"
+        let customHeader = makeRow(sectionHeader("自定义主题"), control: copy)
+        customThemePicker.target = self
+        customThemePicker.action = #selector(customThemeChanged(_:))
+        customThemePicker.setAccessibilityLabel("自定义主题")
+        editCustomThemeButton.target = self
+        editCustomThemeButton.action = #selector(editMarkdownTheme)
+        deleteCustomThemeButton.target = self
+        deleteCustomThemeButton.action = #selector(deleteMarkdownTheme)
+        customThemeRow.orientation = .horizontal
+        for view in [customThemePicker, NSView(), editCustomThemeButton, deleteCustomThemeButton] {
+            customThemeRow.addArrangedSubview(view)
+        }
+
+        for picker in [lightThemePicker, darkThemePicker, customThemePicker] {
+            picker.widthAnchor.constraint(equalToConstant: 172).isActive = true
+        }
+        for row in [preferredThemeRows, customHeader, customThemeRow] {
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
     }
 
     private func configureEditorLayoutPickers() {

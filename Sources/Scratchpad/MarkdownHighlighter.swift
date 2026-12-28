@@ -147,13 +147,13 @@ final class MarkdownHighlighter {
             baseFont = level <= 2 ? headingFont : subheadingFont
             if body.length > 0 {
                 fonts.addAttribute(.font, value: baseFont, range: body.offset(by: location))
-                layout.addTemporaryAttribute(.foregroundColor, value: theme.text, forCharacterRange: body.offset(by: location))
+                layout.addTemporaryAttribute(.foregroundColor, value: theme.markdownColor(.heading), forCharacterRange: body.offset(by: location))
             }
         } else if let match = quote.firstMatch(in: line, range: local) {
             body = NSRange(location: NSMaxRange(match.range), length: local.length - match.range.length)
             marker(match.range, color: theme.blue)
             if body.length > 0 {
-                layout.addTemporaryAttribute(.foregroundColor, value: theme.secondary, forCharacterRange: body.offset(by: location))
+                layout.addTemporaryAttribute(.foregroundColor, value: theme.markdownColor(.quote), forCharacterRange: body.offset(by: location))
             }
         } else if let match = listMarker.firstMatch(in: line, range: local) {
             layout.addTemporaryAttribute(.foregroundColor, value: theme.blue, forCharacterRange: match.range.offset(by: location))
@@ -215,13 +215,13 @@ final class MarkdownHighlighter {
                     ? bodyBoldFont : NSFontManager.shared.convert(font, toHaveTrait: trait)
                 fonts.addAttribute(.font, value: styled, range: part)
             }
-            color(trait == .boldFontMask ? theme.orange : theme.violet, span.content)
+            color(theme.markdownColor(trait == .boldFontMask ? .bold : .italic), span.content)
         }
 
         for match in links {
             let label = match.range(at: 1)
             guard label.length > 0 else { continue }
-            color(theme.blue, label)
+            color(theme.markdownColor(.link), label)
             underline(label)
             marker(NSRange(location: match.range.location, length: label.location - match.range.location), theme.muted)
         }
@@ -238,7 +238,7 @@ final class MarkdownHighlighter {
             while range.length > 0, ".,;:!?".utf16.contains(source.character(at: NSMaxRange(range) - 1)) {
                 range.length -= 1
             }
-            color(theme.blue, range)
+            color(theme.markdownColor(.link), range)
             underline(range)
         }
 
@@ -246,11 +246,12 @@ final class MarkdownHighlighter {
             NSIntersectionRange($0, NSUnionRange(span.opening, span.closing)).length > 0
         }) {
             let content = NSRange(location: NSMaxRange(span.opening), length: span.closing.location - NSMaxRange(span.opening))
-            color(theme.cyan, content)
+            let inlineColor = theme.markdownColor(.inlineCode)
+            color(inlineColor, content)
             layout.addTemporaryAttribute(.backgroundColor, value: theme.codeBackground, forCharacterRange: content.offset(by: offset))
             fonts.addAttribute(.font, value: codeFont, range: content.offset(by: offset))
-            marker(span.opening, theme.cyan)
-            marker(span.closing, theme.cyan)
+            marker(span.opening, inlineColor)
+            marker(span.closing, inlineColor)
         }
     }
 

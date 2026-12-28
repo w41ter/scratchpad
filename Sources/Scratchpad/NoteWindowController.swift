@@ -84,12 +84,12 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
     private var diagramPreview: MermaidPreview?
     private var theme: AppTheme
     private var themeMode: ThemeMode
-    private var markdownThemeID: MarkdownThemeID
+    private var markdownThemes: MarkdownThemeConfiguration
     private var editorLayout: EditorLayout
     private var tabStyle: NoteTabStyle
     private var barColorMode: NoteBarColorMode
     private var editorTheme: EditorTheme {
-        MarkdownTheme.resolve(markdownThemeID, isDarkApp: theme.isDark)
+        MarkdownTheme.resolve(markdownThemes, isDarkApp: theme.isDark)
     }
     private var headerFollowsEditor: Bool {
         barColorMode == .barsFollowEditor && theme.isDark == editorTheme.isDark
@@ -112,7 +112,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
     private var saveLabelIsError = false
 
     init(store: NoteStore, shortcut: KeyboardShortcut = .defaultValue, themeMode: ThemeMode = .light,
-         markdownThemeID: MarkdownThemeID = .auto,
+         markdownThemes: MarkdownThemeConfiguration = .init(),
          editorLayout: EditorLayout = .defaultValue,
          tabStyle: NoteTabStyle = .capsule, barColorMode: NoteBarColorMode = .application,
          alwaysOnTop: Bool = true,
@@ -120,7 +120,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
         self.store = NotebookStore(legacyStore: store)
         self.shortcut = shortcut
         self.themeMode = themeMode
-        self.markdownThemeID = markdownThemeID
+        self.markdownThemes = markdownThemes
         self.editorLayout = editorLayout
         self.tabStyle = tabStyle
         self.barColorMode = barColorMode
@@ -170,8 +170,8 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
         applyTheme(AppTheme.resolve(mode: mode))
     }
 
-    func updateMarkdownTheme(_ id: MarkdownThemeID) {
-        markdownThemeID = id
+    func updateMarkdownThemes(_ configuration: MarkdownThemeConfiguration) {
+        markdownThemes = configuration
         applyEditorTheme()
     }
 
@@ -228,6 +228,7 @@ final class NoteWindowController: NSWindowController, NSWindowDelegate, NSTextVi
         applyBarColors()
         for session in sessions.values { session.apply(theme: palette) }
         diagramPreview?.applyTheme(palette, mode: themeMode)
+        previewPopover?.appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
         refreshMarkdownPreview()
     }
 

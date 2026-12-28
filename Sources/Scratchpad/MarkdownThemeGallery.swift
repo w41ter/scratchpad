@@ -85,7 +85,7 @@ private final class MarkdownThemeSwatch: NSView {
         line(9, 21, max(0, gutter - 19), 2.5, palette.blue)
         line(9, 33, max(0, gutter - 16), 2, palette.muted.withAlphaComponent(0.45))
         line(9, 44, max(0, gutter - 22), 2, palette.muted.withAlphaComponent(0.45))
-        line(x, 20, width * 0.56, 5, palette.text)
+        line(x, 20, width * 0.56, 5, palette.blue)
         line(x, 38, width, 3, palette.muted.withAlphaComponent(0.6))
         line(x, 49, width * 0.41, 3, palette.muted.withAlphaComponent(0.6))
         line(x + width * 0.47, 49, width * 0.29, 3, palette.blue)

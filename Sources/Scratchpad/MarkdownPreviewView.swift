@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 import WebKit
 
 final class MarkdownPreviewView: NSView, WKNavigationDelegate {
@@ -123,11 +124,16 @@ final class MarkdownPreviewView: NSView, WKNavigationDelegate {
 
     private func render(resetScroll: Bool = false) {
         guard ready, let document else { return }
-        let palette = [
+        var palette = [
             "paper": theme.background, "ink": theme.text, "secondary": theme.secondary, "border": theme.codeBackground,
             "code": theme.codeBackground, "accent": theme.blue, "cyan": theme.cyan, "violet": theme.violet,
-            "green": theme.green, "orange": theme.orange, "muted": theme.muted
+            "green": theme.green, "orange": theme.orange, "muted": theme.muted,
+            "link": theme.markdownColor(.link), "quote": theme.markdownColor(.quote),
+            "inline-code": theme.markdownColor(.inlineCode)
         ].mapValues(\.htmlHex)
+        for role in [MarkdownColorRole.heading, .bold, .italic] {
+            palette[role.rawValue] = theme.customColors[role] == nil ? "inherit" : theme.markdownColor(role).htmlHex
+        }
         let current = revision
         webView.callAsyncJavaScript(
             """

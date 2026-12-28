@@ -43,7 +43,7 @@ final class ThemeSettingsTests: XCTestCase {
                 atCharacterIndex: index, effectiveRange: nil)[.foregroundColor] as? NSColor
         }
         XCTAssertEqual(color(0), darkMarkdown.muted)
-        XCTAssertEqual(color(2), darkMarkdown.text)
+        XCTAssertEqual(color(2), darkMarkdown.blue)
 
         controller.updateTheme(mode: .light)
         root.layoutSubtreeIfNeeded()
@@ -56,19 +56,19 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(updated.textColor, lightMarkdown.text)
         XCTAssertEqual(root.layer?.backgroundColor, AppTheme.light.background.cgColor)
         XCTAssertEqual(color(0), lightMarkdown.muted)
-        XCTAssertEqual(color(2), lightMarkdown.text)
+        XCTAssertEqual(color(2), lightMarkdown.blue)
     }
 
     func testSettingsThemeTabsAndMarkdownCardsNotifyAndRefresh() throws {
         var selectedModes: [ThemeMode] = []
-        var selectedMarkdown: [MarkdownThemeID] = []
+        var selectedMarkdown: [MarkdownThemeSelection] = []
         let controller = SettingsWindowController(
             themeMode: .light,
-            markdownTheme: .xuanPaper,
+            markdownThemes: .init(selection: .preset(.xuanPaper)),
             onRecordingChange: { _ in },
             onSave: { _ in },
             onThemeChange: { selectedModes.append($0) },
-            onMarkdownThemeChange: { selectedMarkdown.append($0) }
+            onMarkdownThemesChange: { selectedMarkdown.append($0.selection) }
         )
         let window = try XCTUnwrap(controller.window)
         let appearanceButtons = controller.themeTabs.buttons
@@ -88,8 +88,8 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(controller.themeCards[.xuanPaper]?.state, .on)
         let deepSea = try XCTUnwrap(controller.themeCards[.deepSea])
         deepSea.performClick(nil)
-        XCTAssertEqual(selectedMarkdown, [.deepSea])
-        controller.updateMarkdownTheme(.xuanPaper)
+        XCTAssertEqual(selectedMarkdown, [.preset(.deepSea)])
+        controller.updateMarkdownThemes(.init(selection: .preset(.xuanPaper)))
         XCTAssertEqual(controller.themeCards[.xuanPaper]?.state, .on)
         XCTAssertEqual(deepSea.state, .off)
         controller.updateTheme(mode: .light)
@@ -97,6 +97,83 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
         controller.updateTheme(mode: .dark)
         XCTAssertEqual(window.appearance?.name, .darkAqua)
+    }
+
+    func testCustomThemeSheetPreviewsValidDraftAndPublishesOnlyOnSave() throws {
+        var changes: [MarkdownThemeConfiguration] = []
+        let controller = SettingsWindowController(
+            themeMode: .light, onRecordingChange: { _ in }, onSave: { _ in },
+            onMarkdownThemesChange: { changes.append($0) }
+        )
+        controller.show(shortcut: .defaultValue)
+        defer { controller.close() }
+        controller.selectSection(.editing)
+        let window = try XCTUnwrap(controller.window)
+        let root = try XCTUnwrap(window.contentView)
+        let copy = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NSButton }
+            .first { $0.title == "复制并编辑…" })
+
+        func openDraft() throws -> (sheet: NSWindow, preview: NoteTextView, heading: NSTextField,
+                                    well: NSColorWell, save: NSButton, cancel: NSButton) {
+            copy.performClick(nil)
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let content = try XCTUnwrap(sheet.contentView)
+            content.layoutSubtreeIfNeeded()
+            let views = descendants(of: content)
+            let preview = try XCTUnwrap(views.compactMap { $0 as? NoteTextView }.first)
+            let field = try XCTUnwrap(views.compactMap { $0 as? NSTextField }
+                .first { $0.accessibilityLabel() == "标题十六进制颜色" })
+            let well = try XCTUnwrap(views.compactMap { $0 as? NSColorWell }
+                .first { $0.accessibilityLabel() == "标题颜色" })
+            let save = try XCTUnwrap(views.compactMap { $0 as? NSButton }.first { $0.title == "保存" })
+            let cancel = try XCTUnwrap(views.compactMap { $0 as? NSButton }.first { $0.title == "取消" })
+            XCTAssertGreaterThan(preview.visibleRect.width, 200)
+            XCTAssertFalse(content.hasAmbiguousLayout)
+            return (sheet, preview, field, well, save, cancel)
+        }
+
+        func edit(_ field: NSTextField, text: String) {
+            field.stringValue = text
+            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+
+        let first = try openDraft()
+        edit(first.heading, text: "#bad")
+        XCTAssertFalse(first.save.isEnabled)
+        first.well.color = color(0x654321)
+        XCTAssertTrue(first.well.sendAction(first.well.action, to: first.well.target))
+        XCTAssertEqual(first.heading.stringValue, "#654321")
+        XCTAssertTrue(first.save.isEnabled)
+        let layout = try XCTUnwrap(first.preview.layoutManager)
+        XCTAssertEqual(layout.temporaryAttributes(atCharacterIndex: 2, effectiveRange: nil)[.foregroundColor] as? NSColor,
+                       color(0x654321))
+        XCTAssertTrue(changes.isEmpty)
+        first.cancel.performClick(nil)
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(changes.isEmpty)
+
+        let second = try openDraft()
+        XCTAssertNotEqual(second.sheet, first.sheet)
+        edit(second.heading, text: "123456")
+        XCTAssertEqual(second.well.color, color(0x123456))
+        second.save.performClick(nil)
+        let configuration = try XCTUnwrap(changes.last)
+        let saved = try XCTUnwrap(configuration.customThemes.first)
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertEqual(configuration.selection, .custom(saved.id))
+        XCTAssertEqual(saved.colors, [.heading: 0x123456])
+        XCTAssertEqual(saved.base, .xuanPaper)
+
+        let follow = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NSButton }
+            .first { $0.title == "跟随应用外观" })
+        follow.performClick(nil)
+        let light = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NSPopUpButton }
+            .first { $0.accessibilityLabel() == "浅色时使用" })
+        light.selectItem(withTitle: saved.name)
+        XCTAssertTrue(light.sendAction(light.action, to: light.target))
+        XCTAssertEqual(changes.last?.selection, .automatic)
+        XCTAssertEqual(changes.last?.effectiveTheme(isDark: false), .custom(saved.id))
+        XCTAssertEqual(changes.last?.effectiveTheme(isDark: true), .preset(.inkNight))
     }
 
     func testAppearanceSettingsShowSavedChoicesAndSendIndependentChanges() throws {
@@ -160,7 +237,10 @@ final class ThemeSettingsTests: XCTestCase {
     }
 
     func testSettingsAndStatusMenusProvideThreeModesAndInkoraMarkdownThemes() throws {
-        let delegate = AppDelegate()
+        let suite = "ThemeMenuTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let delegate = AppDelegate(editorPreferences: EditorPreferences(defaults: defaults))
         let appMenu = delegate.makeApplicationMenu()
         let settingsMenu = try XCTUnwrap(appMenu.items.compactMap(\.submenu).first { $0.title == "设置" })
         let themeItem = try XCTUnwrap(settingsMenu.items.first { $0.title == "应用外观" })
@@ -188,6 +268,25 @@ final class ThemeSettingsTests: XCTestCase {
         let deepSea = try XCTUnwrap(statusMarkdown.submenu?.items.last)
         delegate.selectMarkdownThemeFromMenu(deepSea)
         XCTAssertEqual(statusMarkdown.submenu?.items.filter { $0.state == .on }.map(\.title), ["沧海 · Deep Sea"])
+    }
+
+    func testCustomThemeAppearsAndCanBeSelectedFromBothMenus() throws {
+        let suite = "ThemeMenuTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = EditorPreferences(defaults: defaults)
+        let theme = CustomMarkdownTheme(name: "我的配色", base: .deepSea, colors: [.background: 0x171522])
+        preferences.markdownThemes.save(theme)
+        let delegate = AppDelegate(editorPreferences: preferences)
+        let appMenu = delegate.makeMarkdownThemeMenu()
+        let statusMenu = delegate.makeMarkdownThemeMenu()
+        let item = try XCTUnwrap(statusMenu.items.first { $0.title == theme.name })
+        XCTAssertNotNil(item.image)
+        delegate.selectMarkdownThemeFromMenu(item)
+        XCTAssertEqual(preferences.markdownThemes.selection, .custom(theme.id))
+        for menu in [appMenu, statusMenu] {
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [theme.name])
+        }
     }
 
     func testSystemThemeFollowsAppearance() {
@@ -241,7 +340,7 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertTrue(settingsTitles.isEmpty)
 
         let editor = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTextView }.first)
-        controller.updateMarkdownTheme(.deepSea)
+        controller.updateMarkdownThemes(.init(selection: .preset(.deepSea)))
         let deepSea = MarkdownTheme.resolve(.deepSea, isDarkApp: false)
         XCTAssertEqual(editor.backgroundColor, deepSea.background)
         XCTAssertEqual(editor.textColor, deepSea.text)
@@ -250,7 +349,7 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(scroll.appearance?.name, .darkAqua)
         XCTAssertEqual(controller.window?.backgroundColor, AppTheme.light.background)
         controller.updateTheme(mode: .dark)
-        controller.updateMarkdownTheme(.solarizedLight)
+        controller.updateMarkdownThemes(.init(selection: .preset(.solarizedLight)))
         XCTAssertEqual(controller.window?.backgroundColor, AppTheme.dark.background)
         XCTAssertEqual(editor.backgroundColor, EditorTheme.solarizedLight.background)
         XCTAssertEqual(scroll.appearance?.name, .aqua)
@@ -277,7 +376,7 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(footer.frame.minY, root.bounds.minY)
         XCTAssertEqual(footer.frame.maxY, editorHost.frame.minY)
 
-        controller.updateMarkdownTheme(.solarizedLight)
+        controller.updateMarkdownThemes(.init(selection: .preset(.solarizedLight)))
         controller.updateBarColorMode(.footerFollowsEditor)
         XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
         XCTAssertEqual(footer.layer?.backgroundColor, EditorTheme.solarizedLight.background.cgColor)
@@ -288,7 +387,7 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(headerDivider.layer?.backgroundColor, NSColor.clear.cgColor)
         XCTAssertEqual(tab.layer?.backgroundColor, NSColor.clear.cgColor)
         XCTAssertEqual(tab.layer?.borderWidth, 1)
-        controller.updateMarkdownTheme(.deepSea)
+        controller.updateMarkdownThemes(.init(selection: .preset(.deepSea)))
         let deepSea = MarkdownTheme.resolve(.deepSea, isDarkApp: false)
         XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
         XCTAssertEqual(tab.layer?.backgroundColor, AppTheme.light.tabSelection.cgColor)
@@ -350,7 +449,7 @@ final class ThemeSettingsTests: XCTestCase {
         XCTAssertEqual(window.backgroundColor, AppTheme.light.background)
         controller.selectSection(.editing)
         let solarized = try XCTUnwrap(controller.themeCards[.solarizedLight])
-        controller.updateMarkdownTheme(.solarizedLight)
+        controller.updateMarkdownThemes(.init(selection: .preset(.solarizedLight)))
         XCTAssertEqual(solarized.state, .on)
         XCTAssertGreaterThan(solarized.frame.width, 85)
         XCTAssertEqual(solarized.accessibilityLabel(), "经典浅色 · Solarized Light")
@@ -397,7 +496,7 @@ final class ThemeSettingsTests: XCTestCase {
         }
         XCTAssertEqual(attrs(0)[.foregroundColor] as? NSColor, palette.muted)
         XCTAssertEqual(font(0), NoteTextView.bodyFont)
-        XCTAssertEqual(attrs(2)[.foregroundColor] as? NSColor, palette.text)
+        XCTAssertEqual(attrs(2)[.foregroundColor] as? NSColor, palette.blue)
         XCTAssertEqual(font(2)?.pointSize, MarkdownHighlighter.sourceHeadingFont(level: 1).pointSize)
         let boldLocation = (editor.string as NSString).range(of: "粗体").location
         XCTAssertEqual(attrs(boldLocation)[.foregroundColor] as? NSColor, palette.orange)
@@ -411,7 +510,8 @@ final class ThemeSettingsTests: XCTestCase {
         let frameName = "ScratchpadThemeTests-\(UUID().uuidString)"
         frameNames.insert(frameName)
         let controller = NoteWindowController(store: store, themeMode: .light,
-                                               markdownThemeID: .solarizedLight, frameAutosaveName: frameName)
+                                               markdownThemes: .init(selection: .preset(.solarizedLight)),
+                                               frameAutosaveName: frameName)
         controller.showAndFocus()
         let root = try XCTUnwrap(controller.window?.contentView)
         root.layoutSubtreeIfNeeded()

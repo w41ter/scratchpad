@@ -21,7 +21,7 @@ final class MarkdownHighlighterTests: XCTestCase {
         XCTAssertEqual(editor.string, source)
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 5, length: 2))
         XCTAssertEqual(editor.contentForSaving(), before)
-        XCTAssertEqual(color(of: "标题"), theme.text)
+        XCTAssertEqual(color(of: "标题"), theme.blue)
         XCTAssertEqual(font(of: "标题")?.pointSize, MarkdownHighlighter.sourceHeadingFont(level: 1).pointSize)
         XCTAssertEqual(color(of: "# "), theme.muted)
         XCTAssertEqual(color(of: "bold"), theme.orange)
@@ -46,7 +46,7 @@ final class MarkdownHighlighterTests: XCTestCase {
         XCTAssertEqual(font(of: "# literal"),
                        NSFont.monospacedSystemFont(ofSize: MarkdownHighlighter.codeSize, weight: .regular))
         XCTAssertEqual(color(of: "**literal**"), theme.text)
-        XCTAssertEqual(color(of: "heading"), theme.text)
+        XCTAssertEqual(color(of: "heading"), theme.blue)
         XCTAssertEqual(font(of: "heading"), MarkdownHighlighter.sourceHeadingFont(level: 1))
 
         let literalLocation = (source as NSString).range(of: "# literal").location
@@ -159,7 +159,7 @@ final class MarkdownHighlighterTests: XCTestCase {
         editor.refreshHighlighting()
         XCTAssertEqual(editor.string, source)
         XCTAssertEqual(color(of: "# "), theme.muted)
-        XCTAssertEqual(color(of: "标题"), theme.text)
+        XCTAssertEqual(color(of: "标题"), theme.blue)
         XCTAssertEqual(font(of: "标题")?.pointSize, MarkdownHighlighter.sourceHeadingFont(level: 1).pointSize)
         XCTAssertEqual(color(of: "**粗体**"), theme.muted)
         XCTAssertEqual(color(of: "粗体"), theme.orange)

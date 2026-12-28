@@ -8,11 +8,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindowController?
     private let preferences = ShortcutPreferences()
     private let themePreferences = ThemePreferences()
-    private let editorPreferences = EditorPreferences()
+    private let editorPreferences: EditorPreferences
     private let noteWindowPreferences = NoteWindowPreferences()
     private var showMenuItem: NSMenuItem?
     private var themeMenuItems: [NSMenuItem] = []
-    private var markdownThemeMenuItems: [NSMenuItem] = []
+    private let markdownThemeMenus = NSHashTable<NSMenu>.weakObjects()
+
+    init(editorPreferences: EditorPreferences = EditorPreferences()) {
+        self.editorPreferences = editorPreferences
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = themePreferences.mode.windowAppearance
@@ -24,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         let controller = NoteWindowController(
             store: NoteStore(), shortcut: preferences.shortcut, themeMode: themePreferences.mode,
-            markdownThemeID: editorPreferences.markdownTheme,
+            markdownThemes: editorPreferences.markdownThemes,
             editorLayout: editorPreferences.layout,
             tabStyle: themePreferences.tabStyle, barColorMode: themePreferences.barColorMode,
             alwaysOnTop: noteWindowPreferences.alwaysOnTop
@@ -115,29 +120,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    private func applyMarkdownTheme(_ id: MarkdownThemeID, save: Bool = true) {
-        if save { editorPreferences.markdownTheme = id }
-        noteWindow?.updateMarkdownTheme(id)
-        settingsWindow?.updateMarkdownTheme(id)
-        syncMarkdownThemeMenuStates(id)
+    private func applyMarkdownThemes(_ configuration: MarkdownThemeConfiguration) {
+        editorPreferences.markdownThemes = configuration
+        noteWindow?.updateMarkdownThemes(configuration)
+        settingsWindow?.updateMarkdownThemes(configuration)
+        for menu in markdownThemeMenus.allObjects { populateMarkdownThemeMenu(menu, configuration: configuration) }
     }
 
     @objc func selectMarkdownThemeFromMenu(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
-              let id = MarkdownThemeID(rawValue: raw) else { return }
-        applyMarkdownTheme(id)
+              let choice = MarkdownThemeSelection(rawValue: raw) else { return }
+        var configuration = editorPreferences.markdownThemes
+        configuration.select(choice)
+        applyMarkdownThemes(configuration)
     }
 
-    private func syncMarkdownThemeMenuStates(_ id: MarkdownThemeID) {
-        for item in markdownThemeMenuItems {
-            item.state = item.representedObject as? String == id.rawValue ? .on : .off
-        }
+    private func populateMarkdownThemeMenu(_ menu: NSMenu, configuration: MarkdownThemeConfiguration) {
+        MarkdownTheme.populateMenu(menu, configuration: configuration, target: self,
+                                   action: #selector(selectMarkdownThemeFromMenu(_:)))
     }
 
     func makeMarkdownThemeMenu() -> NSMenu {
-        let menu = MarkdownTheme.makeMenu(target: self, action: #selector(selectMarkdownThemeFromMenu(_:)))
-        markdownThemeMenuItems.append(contentsOf: menu.items.filter { $0.representedObject != nil })
-        syncMarkdownThemeMenuStates(editorPreferences.markdownTheme)
+        let menu = NSMenu(title: "编辑器配色")
+        populateMarkdownThemeMenu(menu, configuration: editorPreferences.markdownThemes)
+        markdownThemeMenus.add(menu)
         return menu
     }
 
@@ -145,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             settingsWindow = SettingsWindowController(
                 themeMode: themePreferences.mode,
-                markdownTheme: editorPreferences.markdownTheme,
+                markdownThemes: editorPreferences.markdownThemes,
                 editorLayout: editorPreferences.layout,
                 onRecordingChange: { [weak self] recording in
                     guard let self else { return }
@@ -157,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 onSave: { [weak self] shortcut in try self?.applyShortcut(shortcut) },
                 onThemeChange: { [weak self] mode in self?.applyThemeMode(mode) },
-                onMarkdownThemeChange: { [weak self] id in self?.applyMarkdownTheme(id) },
+                onMarkdownThemesChange: { [weak self] configuration in self?.applyMarkdownThemes(configuration) },
                 onEditorLayoutChange: { [weak self] layout in
                     self?.editorPreferences.layout = layout
                     self?.noteWindow?.updateEditorLayout(layout)
@@ -178,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         settingsWindow?.show(shortcut: preferences.shortcut, themeMode: themePreferences.mode,
-                             markdownTheme: editorPreferences.markdownTheme,
+                             markdownThemes: editorPreferences.markdownThemes,
                              tabStyle: themePreferences.tabStyle, barColorMode: themePreferences.barColorMode,
                              alwaysOnTop: noteWindowPreferences.alwaysOnTop)
     }

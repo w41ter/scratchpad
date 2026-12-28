@@ -9,7 +9,7 @@
   ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted, CanvasText) 50%, transparent); border-radius: 2px; }
   body { margin: 0; font: 15px/1.68 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
   article { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 21px clamp(17px, 5.5vw, 46px) 60px; }
-  h1, h2, h3, h4, h5, h6 { margin: 1.3em 0 .45em; line-height: 1.24; letter-spacing: -.025em; }
+  h1, h2, h3, h4, h5, h6 { margin: 1.3em 0 .45em; line-height: 1.24; letter-spacing: -.025em; color: var(--heading); }
   h1 { font: 650 2em/1.2 ui-serif, Georgia, serif; letter-spacing: -.035em; }
   h2 { font-size: 1.44em; }
   h3 { font-size: 1.17em; }
@@ -19,13 +19,15 @@
   li > ul, li > ol { margin-bottom: 0; }
   li.task { list-style: none; }
   .checkbox { margin-left: -1.35em; margin-right: .38em; color: var(--accent); }
-  a { color: var(--accent); text-underline-offset: .18em; }
+  a { color: var(--link); text-underline-offset: .18em; }
+  strong { color: var(--bold); }
+  em { color: var(--italic); }
   blockquote { margin-left: 0; padding: .42em .9em; border-inline-start: 2px solid var(--accent);
-                color: var(--secondary); background: color-mix(in srgb, var(--code) 55%, transparent); border-radius: 0 6px 6px 0; }
+                color: var(--quote); background: color-mix(in srgb, var(--code) 55%, transparent); border-radius: 0 6px 6px 0; }
   blockquote > :last-child { margin-bottom: 0; }
   hr { border: 0; border-top: 1px solid var(--border); margin: 1.6em 0; }
   code, pre { font-family: ui-monospace, Menlo, monospace; font-size: .88em; }
-  :not(pre) > code { padding: .16em .38em; border-radius: 4px; background: var(--code); color: var(--cyan); }
+  :not(pre) > code { padding: .16em .38em; border-radius: 4px; background: var(--code); color: var(--inline-code); }
   pre { padding: .9em 1em; background: var(--code); border-radius: 8px; overflow: auto; line-height: 1.6; }
   pre code { font-size: inherit; overflow-wrap: normal; }
   .hljs-keyword, .hljs-selector-tag, .hljs-literal { color: var(--accent); font-weight: 600; }

@@ -84,21 +84,35 @@ public struct EditorLayout: Equatable {
 public final class EditorPreferences {
     private let defaults: UserDefaults
     private let markdownThemeKey = "markdownTheme"
+    private let markdownThemesKey = "markdownThemes"
     private let layoutKey = "editorLayout"
 
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    public var markdownTheme: MarkdownThemeID {
+    public var markdownThemes: MarkdownThemeConfiguration {
         get {
-            guard let raw = defaults.string(forKey: markdownThemeKey) else { return .auto }
-            if let theme = MarkdownThemeID(rawValue: raw) { return theme }
-            switch raw {
-            case "snow", "mist", "lilac", "rouge", "celadon", "letter": return .xuanPaper
-            case "rime", "dusk", "pine", "lacquer", "lamplight": return .inkNight
-            default: return .auto
+            if let data = defaults.data(forKey: markdownThemesKey),
+               var configuration = try? JSONDecoder().decode(MarkdownThemeConfiguration.self, from: data) {
+                configuration.select(configuration.selection)
+                return configuration
+            }
+            return MarkdownThemeConfiguration(selection: .preset(legacyMarkdownTheme))
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: markdownThemesKey)
             }
         }
-        set { defaults.set(newValue.rawValue, forKey: markdownThemeKey) }
+    }
+
+    private var legacyMarkdownTheme: MarkdownThemeID {
+        guard let raw = defaults.string(forKey: markdownThemeKey) else { return .auto }
+        if let theme = MarkdownThemeID(rawValue: raw) { return theme }
+        switch raw {
+        case "snow", "mist", "lilac", "rouge", "celadon", "letter": return .xuanPaper
+        case "rime", "dusk", "pine", "lacquer", "lamplight": return .inkNight
+        default: return .auto
+        }
     }
 
     public var layout: EditorLayout {
