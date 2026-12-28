@@ -2,6 +2,9 @@ import AppKit
 
 final class NoteTabStrip: NSStackView {
     var onMove: ((UUID, Int) -> Void)?
+    var theme: AppTheme = .light {
+        didSet { insertionMarker.backgroundColor = theme.accent.cgColor }
+    }
     private weak var draggedTab: NoteTabView?
     private var dragPoint = NSPoint.zero
     private var scrollTimer: Timer?
@@ -10,7 +13,7 @@ final class NoteTabStrip: NSStackView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        insertionMarker.backgroundColor = EditorTheme.solarizedLight.blue.cgColor
+        insertionMarker.backgroundColor = AppTheme.light.accent.cgColor
         insertionMarker.cornerRadius = 1
         insertionMarker.zPosition = 1
         insertionMarker.isHidden = true

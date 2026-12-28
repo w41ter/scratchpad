@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>
+  :root { color-scheme: light dark; background: var(--paper, Canvas); color: var(--ink, CanvasText); }
+  body { margin: 0; font: 15px/1.68 -apple-system, BlinkMacSystemFont, sans-serif; overflow-wrap: anywhere; }
+  article { box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 21px clamp(17px, 5.5vw, 46px) 60px; }
+  h1, h2, h3, h4, h5, h6 { margin: 1.3em 0 .45em; line-height: 1.24; letter-spacing: -.025em; }
+  h1 { font: 650 2em/1.2 ui-serif, Georgia, serif; letter-spacing: -.035em; }
+  h2 { font-size: 1.44em; }
+  h3 { font-size: 1.17em; }
+  article > :first-child { margin-top: 0; }
+  p, ul, ol, pre, blockquote, figure { margin: 0 0 1em; }
+  ul, ol { padding-left: 1.45em; }
+  li > ul, li > ol { margin-bottom: 0; }
+  li.task { list-style: none; }
+  .checkbox { margin-left: -1.35em; margin-right: .38em; color: var(--accent); }
+  a { color: var(--accent); text-underline-offset: .18em; }
+  blockquote { margin-left: 0; padding: .42em .9em; border-inline-start: 2px solid var(--accent);
+                color: var(--secondary); background: color-mix(in srgb, var(--code) 55%, transparent); border-radius: 0 6px 6px 0; }
+  blockquote > :last-child { margin-bottom: 0; }
+  hr { border: 0; border-top: 1px solid var(--border); margin: 1.6em 0; }
+  code, pre { font-family: ui-monospace, Menlo, monospace; font-size: .88em; }
+  :not(pre) > code { padding: .16em .38em; border-radius: 4px; background: var(--code); color: var(--cyan); }
+  pre { padding: .9em 1em; background: var(--code); border-radius: 8px; overflow: auto; line-height: 1.6; }
+  pre code { font-size: inherit; overflow-wrap: normal; }
+  .hljs-keyword, .hljs-selector-tag, .hljs-literal { color: var(--accent); font-weight: 600; }
+  .hljs-title, .hljs-type, .hljs-built_in { color: var(--violet); }
+  .hljs-string, .hljs-regexp, .hljs-addition { color: var(--green); }
+  .hljs-number, .hljs-symbol, .hljs-meta, .hljs-deletion { color: var(--orange); }
+  .hljs-comment, .hljs-quote { color: var(--muted); }
+  .hljs-attr, .hljs-attribute, .hljs-variable { color: var(--cyan); }
+  table { display: block; max-width: 100%; overflow-x: auto; border-spacing: 0; margin-bottom: 1.1em; font-size: .92em; }
+  th, td { padding: .42em .75em; border-bottom: 1px solid var(--border); min-width: 3.25em; }
+  th { background: var(--code); font-weight: 650; }
+  img { display: block; max-width: 100%; height: auto; border-radius: 7px; }
+  .image-label { color: var(--secondary); }
+  figure.diagram { padding: .6em; border: 1px solid var(--border); border-radius: 8px; overflow: auto; text-align: center; }
+  figure.diagram pre { margin: 0; text-align: left; }
+  figure.diagram svg { vertical-align: middle; max-width: 100%; height: auto; }
+  figure.diagram-error::before { content: "Mermaid 图无法渲染"; display: block; margin-bottom: .35em; color: var(--secondary); text-align: left; }
+  article:empty::before { content: "输入 Markdown 后，预览会显示在这里。"; color: var(--muted); }
+</style>
+<article></article>
+</html>

@@ -6,6 +6,9 @@ final class OverlayScrollView: NSScrollView {
     let orientation: NSLayoutConstraint.Orientation
     let indicator: ScrollIndicator
     var fadeDelay: TimeInterval = 0.8
+    var indicatorColor = EditorTheme.solarizedLight.secondary {
+        didSet { indicator.needsDisplay = true }
+    }
     private var hideTimer: Timer?
     private var boundsObserver: NSObjectProtocol?
     private var lastOrigin = NSPoint.zero
@@ -36,6 +39,20 @@ final class OverlayScrollView: NSScrollView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // AppKit skips clip-view hit testing inside the titlebar area of a
+        // full-size-content window; forward tab-bar clicks to the document view.
+        if orientation == .horizontal, let documentView {
+            let local = convert(point, from: superview)
+            let clipPoint = contentView.convert(local, from: self)
+            if contentView.bounds.contains(clipPoint),
+               let hit = documentView.hitTest(clipPoint) {
+                return hit
+            }
+        }
+        return super.hitTest(point)
+    }
 
     deinit {
         hideTimer?.invalidate()
@@ -162,7 +179,7 @@ final class ScrollIndicator: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let rect = knobRect
         guard !rect.isEmpty else { return }
-        EditorTheme.solarizedLight.secondary.withAlphaComponent(0.7).setFill()
+        (scrollView?.indicatorColor ?? .secondaryLabelColor).withAlphaComponent(0.7).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
     }
 

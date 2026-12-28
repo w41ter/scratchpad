@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 import WebKit
 
 final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
@@ -16,6 +17,8 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private var pageReady = false
     private var pageFailed = false
     private var placed = false
+    private var theme: EditorTheme
+    private var themeMode: ThemeMode
 
     private static let runtime: Result<String, Error> = Result {
         let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
@@ -24,8 +27,10 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    init(source: String? = nil) {
+    init(source: String? = nil, theme: EditorTheme = .solarizedLight, themeMode: ThemeMode = .light) {
         self.source = source
+        self.theme = theme
+        self.themeMode = themeMode
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         if case let .success(script) = Self.runtime {
@@ -38,12 +43,12 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init()
-        let theme = EditorTheme.solarizedLight
         window.title = "Mermaid 预览"
         window.minSize = NSSize(width: 360, height: 240)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.appearance = NSAppearance(named: .aqua)
+        window.appearance = themeMode.windowAppearance
+        window.backgroundColor = theme.background
         window.delegate = self
         webView.navigationDelegate = self
 
@@ -71,10 +76,30 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
         switch Self.runtime {
         case .success:
-            webView.loadHTMLString(Self.page, baseURL: nil)
+            webView.loadHTMLString(Self.page(background: theme.backgroundHex), baseURL: nil)
         case .failure:
             showStatus("无法加载应用内的 Mermaid 脚本。")
         }
+    }
+
+    func applyTheme(_ newTheme: EditorTheme, mode: ThemeMode) {
+        theme = newTheme
+        themeMode = mode
+        window.appearance = mode.windowAppearance
+        window.backgroundColor = newTheme.background
+        status.textColor = newTheme.text
+        status.backgroundColor = newTheme.background.withAlphaComponent(0.96)
+        if pageFailed {
+            pageFailed = false
+            pageReady = false
+            webView.loadHTMLString(Self.page(background: newTheme.backgroundHex), baseURL: nil)
+            return
+        }
+        guard pageReady else { return }
+        webView.evaluateJavaScript("document.body.style.background = '\(newTheme.backgroundHex)';")
+        revision += 1
+        renderWork?.cancel()
+        if let source { render(source, revision: revision) }
     }
 
     func show(beside editorWindow: NSWindow) {
@@ -109,7 +134,7 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
         }
         if pageFailed {
             pageFailed = false
-            webView.loadHTMLString(Self.page, baseURL: nil)
+            webView.loadHTMLString(Self.page(background: theme.backgroundHex), baseURL: nil)
         }
         let text = storage.string as NSString
         updateSource(text.substring(with: block.contentRange), immediately: true)
@@ -190,13 +215,15 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageReady = true
+        webView.evaluateJavaScript("document.body.style.background = '\(theme.backgroundHex)';")
         if let source { render(source, revision: revision) }
     }
 
     private func render(_ source: String, revision current: Int) {
         guard current == revision else { return }
         webView.callAsyncJavaScript(Self.render,
-            arguments: ["source": source, "id": "scratchpad-diagram-\(current)"], in: nil, in: .page) { [weak self] result in
+            arguments: ["source": source, "id": "scratchpad-diagram-\(current)",
+                        "diagramTheme": theme.isDark ? "dark" : "default"], in: nil, in: .page) { [weak self] result in
             guard let self, current == revision else { return }
             switch result {
             case let .success(output as [String: String]):
@@ -247,23 +274,25 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
         showStatus("预览已停止。可从编辑器重新打开。")
     }
 
-    private static let page = """
-    <!doctype html>
-    <html lang="zh-CN">
-    <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy"
-          content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
-    <style>
-      html, body, #viewport, #diagram { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-      body { background: #fdf6e3; }
-      #viewport { user-select: none; touch-action: none; }
-      #viewport:has(svg) { cursor: grab; }
-      #viewport.dragging { cursor: grabbing; }
-      #diagram { transform-origin: 0 0; }
-      #diagram > svg { display: block; width: 100%; height: 100%; max-width: none !important; }
-    </style>
-    <main id="viewport" aria-label="Mermaid 图"><div id="diagram"></div></main>
-    """
+    private static func page(background: String) -> String {
+        """
+        <!doctype html>
+        <html lang="zh-CN">
+        <meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy"
+              content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+        <style>
+          html, body, #viewport, #diagram { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+          body { background: \(background); }
+          #viewport { user-select: none; touch-action: none; }
+          #viewport:has(svg) { cursor: grab; }
+          #viewport.dragging { cursor: grabbing; }
+          #diagram { transform-origin: 0 0; }
+          #diagram > svg { display: block; width: 100%; height: 100%; max-width: none !important; }
+        </style>
+        <main id="viewport" aria-label="Mermaid 图"><div id="diagram"></div></main>
+        """
+    }
 
     private static let canvasControls = """
     (() => {
@@ -336,7 +365,7 @@ final class MermaidPreview: NSObject, NSWindowDelegate, WKNavigationDelegate {
     private static let render = """
     if (!source.trim()) return { error: "代码块为空" };
     try {
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true });
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: diagramTheme });
       const { svg } = await mermaid.render(id, source);
       return { svg };
     } catch (error) {

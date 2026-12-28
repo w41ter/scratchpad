@@ -106,6 +106,10 @@ final class NoteTabTests: XCTestCase {
 
     func testDraggingAtTabBarEdgeScrollsAndDroppingOutsideCancels() throws {
         let controller = makeController()
+        let window = try XCTUnwrap(controller.window)
+        var frame = window.frame
+        frame.size.width = 520
+        window.setFrame(frame, display: false)
         let first = controller.notebook.selectedID
         for _ in 0..<12 { XCTAssertTrue(controller.addTab()) }
         XCTAssertTrue(controller.selectTab(first))
@@ -201,13 +205,18 @@ final class NoteTabTests: XCTestCase {
 
     func testOverflowKeepsTabsFullHeightAndSeparatesThinIndicator() throws {
         let controller = makeController()
+        let window = try XCTUnwrap(controller.window)
+        var frame = window.frame
+        frame.size.width = 520
+        window.setFrame(frame, display: false)
         for _ in 0..<12 { XCTAssertTrue(controller.addTab()) }
         controller.showAndFocus()
         let root = try XCTUnwrap(controller.window?.contentView)
         root.layoutSubtreeIfNeeded()
         let scroll = try XCTUnwrap(descendants(of: root).compactMap { $0 as? OverlayScrollView }
             .first { $0.orientation == .horizontal })
-        XCTAssertGreaterThan(scroll.scrollableDistance, 0)
+        XCTAssertGreaterThan(scroll.scrollableDistance, 0,
+                             "window: \(window.frame.width), root: \(root.bounds.width), strip: \(scroll.documentLength), viewport: \(scroll.viewportLength)")
         XCTAssertFalse(scroll.hasHorizontalScroller)
         XCTAssertEqual(scroll.contentView.frame.height, 26, accuracy: 0.5)
         let gap = scroll.isFlipped ? scroll.indicator.frame.minY - scroll.contentView.frame.maxY
@@ -217,13 +226,14 @@ final class NoteTabTests: XCTestCase {
         let tabs = tabViews(in: controller)
         XCTAssertTrue(tabs.allSatisfy { abs($0.frame.height - 26) < 0.5 })
         let last = try XCTUnwrap(tabs.last)
-        XCTAssertTrue(scroll.contentView.bounds.intersects(last.frame))
-        XCTAssertEqual(tabs.filter(\.showsSeparator).count, 12)
+        XCTAssertEqual(try XCTUnwrap(last.layer).cornerRadius, last.bounds.height / 2, accuracy: 0.5)
+        XCTAssertTrue(scroll.contentView.bounds.intersects(last.frame),
+                      "Visible: \(scroll.contentView.bounds), last: \(last.frame), strip: \(String(describing: scroll.documentView?.frame))")
         for (previous, next) in zip(tabs, tabs.dropFirst()) {
-            XCTAssertEqual(previous.frame.maxX, next.frame.minX, accuracy: 0.5)
+            XCTAssertEqual(next.frame.minX - previous.frame.maxX, 4, accuracy: 0.5)
         }
         let plus = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NSButton }
-            .first { $0.accessibilityLabel() == "创建新 tab" })
+            .first { $0.accessibilityLabel() == "新建便签" })
         let nameRect = root.convert(last.nameButton.bounds, from: last.nameButton)
         let plusRect = root.convert(plus.bounds, from: plus)
         XCTAssertEqual(nameRect.midY, plusRect.midY, accuracy: 0.5)
@@ -241,10 +251,11 @@ final class NoteTabTests: XCTestCase {
         let tabs = tabViews(in: controller)
         let selected = try XCTUnwrap(tabs.first { $0.id == controller.notebook.selectedID })
         let inactive = try XCTUnwrap(tabs.first { $0.id == first })
-        let theme = EditorTheme.solarizedLight
-        XCTAssertEqual(selected.nameButton.contentTintColor, theme.selectedTabText)
+        let theme = AppTheme.light
+        XCTAssertEqual(selected.nameButton.contentTintColor, theme.text)
+        XCTAssertEqual(inactive.nameButton.contentTintColor, theme.secondary)
         XCTAssertEqual(selected.nameButton.font, .systemFont(ofSize: 12, weight: .semibold))
-        XCTAssertEqual(inactive.nameButton.font, .systemFont(ofSize: 12, weight: .light))
+        XCTAssertEqual(inactive.nameButton.font, .systemFont(ofSize: 12, weight: .regular))
         let entered = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
             modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         let exited = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
@@ -255,11 +266,12 @@ final class NoteTabTests: XCTestCase {
             let nameFrame = tab.nameButton.frame
             XCTAssertTrue(tab.closeButton.isHidden)
             XCTAssertEqual(tab.nameButton.frame.midX, tab.bounds.midX, accuracy: 0.5)
-            let idle = NSColor.clear
+            let idle: NSColor = tab === selected ? theme.tabSelection : .clear
             XCTAssertEqual(tab.layer?.backgroundColor, idle.cgColor)
             tab.mouseEntered(with: entered)
             XCTAssertFalse(tab.closeButton.isHidden)
-            XCTAssertEqual(tab.layer?.backgroundColor, (tab === selected ? idle : theme.chrome).cgColor)
+            let hovered: NSColor = tab === selected ? theme.tabSelection : theme.tabHover
+            XCTAssertEqual(tab.layer?.backgroundColor, hovered.cgColor)
             XCTAssertEqual(tab.frame, frame)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
             XCTAssertEqual(tab.closeButton.frame.minX - tab.nameButton.frame.maxX, 2, accuracy: 0.5)
@@ -267,6 +279,41 @@ final class NoteTabTests: XCTestCase {
             XCTAssertTrue(tab.closeButton.isHidden)
             XCTAssertEqual(tab.nameButton.frame, nameFrame)
         }
+    }
+
+    func testRenameFieldExpandsAndRestoresWidthOnCancel() throws {
+        let controller = makeController()
+        controller.showAndFocus()
+        let id = controller.notebook.selectedID
+        let tab = try XCTUnwrap(tabViews(in: controller).first)
+        let restingTabWidth = tab.frame.width
+        let restingNameWidth = tab.nameButton.frame.width
+        tab.nameButton.performClick(nil)
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let field = try XCTUnwrap(descendants(of: tab).compactMap { $0 as? NSTextField }.first { $0.isEditable })
+        XCTAssertFalse(field.isHidden)
+        XCTAssertGreaterThanOrEqual(field.frame.width, 48)
+        XCTAssertLessThan(field.frame.width, 120)
+        XCTAssertGreaterThan(field.frame.width, restingNameWidth)
+        XCTAssertGreaterThan(tab.frame.width, restingTabWidth)
+        let fieldEditor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let initialFieldWidth = field.frame.width
+        let longName = "这是一个会持续变宽的标签名称"
+        fieldEditor.selectAll(nil)
+        fieldEditor.insertText(longName, replacementRange: fieldEditor.selectedRange())
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let expectedWidth = min(240, ceil((longName as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 12)
+        ]).width) + 24)
+        XCTAssertGreaterThan(field.frame.width, initialFieldWidth)
+        XCTAssertEqual(field.frame.width, expectedWidth, accuracy: 1)
+        XCTAssertGreaterThan(tab.frame.width, restingTabWidth)
+        fieldEditor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(field.isHidden)
+        XCTAssertEqual(tab.frame.width, restingTabWidth, accuracy: 0.5)
+        XCTAssertEqual(tab.nameButton.frame.width, restingNameWidth, accuracy: 0.5)
+        XCTAssertEqual(controller.notebook.selectedID, id)
     }
 
     func testReturnSavesNameAndEscapeCancelsRename() throws {

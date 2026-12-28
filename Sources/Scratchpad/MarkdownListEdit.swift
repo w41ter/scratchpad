@@ -85,7 +85,16 @@ struct MarkdownListEdit {
         let startsList = item.number != nil && item.padding.isEmpty
             && previousPeer(of: item, in: text)?.marker != item.marker && parent(of: item, in: text) == nil
         if item.isEmpty(in: text), section.children.isEmpty, next == nil, !startsList {
-            return Self(replacements: [(item.line.contents, "")], cursor: item.line.contents.location)
+            let start = item.line.contents.location
+            var replacement = ""
+            if item.number != nil, !item.isTask {
+                var ending = item.line.ending
+                if ending.length == 0, start > 0 {
+                    ending = Line(in: text, at: start - 1).ending
+                }
+                replacement = ending.length == 0 ? "\n" : text.substring(with: ending)
+            }
+            return Self(replacements: [(item.line.contents, replacement)], cursor: start + replacement.utf16.count)
         }
 
         guard item.number != maximumNumber else { return nil }

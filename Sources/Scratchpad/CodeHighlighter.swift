@@ -13,8 +13,6 @@ final class CodeHighlighter {
 
     init(theme: EditorTheme) { self.theme = theme }
 
-    func supports(language: String) -> Bool { configuration(for: language) != nil }
-
     func tokens(in text: String, range: NSRange, language: String) -> [Token] {
         guard let config = configuration(for: language), range.length > 0 else { return [] }
         let quoted = #"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"#
@@ -55,6 +53,18 @@ final class CodeHighlighter {
             )
         case "swift":
             return Language(keywords: common + " actor as async await class defer enum extension func guard import in init is let nil protocol some static struct throws var weak where", types: "Bool Double Float Int String UInt Void", hashComments: false, preprocessor: true)
+        case "kotlin", "kt", "kts":
+            return Language(
+                keywords: common + " actual as by companion data enum expect fun in infix init inline interface internal is lateinit object open operator out override private protected public reified sealed suspend tailrec typealias val var when",
+                types: "Any Boolean Byte Char Double Float Int Long Nothing Short String Unit",
+                hashComments: false, preprocessor: false
+            )
+        case "dart":
+            return Language(
+                keywords: common + " abstract as async await const covariant dynamic enum export extends extension external factory final get implements import interface is late library mixin of on operator part required set static super this typedef var with yield",
+                types: "bool double int num Object String void",
+                hashComments: false, preprocessor: false
+            )
         case "js", "javascript", "jsx", "ts", "typescript", "tsx", "java", "go", "rust", "rs":
             return Language(keywords: common + " abstract as async await class const export extends fn from function impl import in instanceof interface let package private protected public static struct super type typeof use var void yield", types: "boolean bool byte char double float int number string String", hashComments: false, preprocessor: false)
         case "py", "python", "sh", "shell", "bash", "zsh", "ruby", "rb":

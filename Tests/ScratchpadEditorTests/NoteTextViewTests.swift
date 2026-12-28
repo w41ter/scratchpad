@@ -1,4 +1,5 @@
 import AppKit
+import ScratchpadCore
 import XCTest
 @testable import Scratchpad
 
@@ -27,8 +28,30 @@ final class NoteTextViewTests: XCTestCase {
         XCTAssertEqual(editor.string, "1.\n2. ")
         XCTAssertEqual(editor.selectedRange().location, 6)
         editor.insertNewline(nil)
-        XCTAssertEqual(editor.string, "1.\n")
-        XCTAssertEqual(editor.selectedRange().location, 3)
+        XCTAssertEqual(editor.string, "1.\n\n")
+        XCTAssertEqual(editor.selectedRange().location, 4)
+    }
+
+    func testRepeatedReturnExitsNumberedListAndKeepsInsertingBlankLines() {
+        let item = "8. 正文"
+        editor.string = item
+        pressReturn(at: (item as NSString).length)
+        XCTAssertEqual(editor.string, item + "\n9. ")
+
+        for count in 2...4 {
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            let expected = item + String(repeating: "\n", count: count)
+            XCTAssertEqual(editor.string, expected)
+            XCTAssertEqual(editor.selectedRange(), NSRange(location: (expected as NSString).length, length: 0))
+        }
+    }
+
+    func testReturnAfterBareNumberPreservesCRLFWhenExitingList() {
+        editor.string = "8. 正文\r\n9."
+        pressReturn(at: (editor.string as NSString).length)
+        let expected = "8. 正文\r\n\r\n"
+        XCTAssertEqual(editor.string, expected)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: (expected as NSString).length, length: 0))
     }
 
     func testReturnSplitsItemAndRenumbersOnlyTheContinuousRun() {
@@ -52,7 +75,8 @@ final class NoteTextViewTests: XCTestCase {
 
         editor.string = "1. 父项\n   1. 子项\n   2.\n2. 下一项"
         pressReturn(at: ("1. 父项\n   1. 子项\n   2." as NSString).length)
-        XCTAssertEqual(editor.string, "1. 父项\n   1. 子项\n\n2. 下一项")
+        XCTAssertEqual(editor.string, "1. 父项\n   1. 子项\n\n\n2. 下一项")
+        XCTAssertEqual(editor.selectedRange().location, ("1. 父项\n   1. 子项\n\n" as NSString).length)
     }
 
     func testDeleteEmptyOrderedItemCompactsOnlyContinuousSiblings() {
@@ -203,7 +227,21 @@ final class NoteTextViewTests: XCTestCase {
         XCTAssertEqual(editor.selectedRange().location, 8)
     }
 
-    func testNativePasteMenuAcceptsImageOnlyClipboard() throws {
+    func testPasteActionDrawsImageInNoteWindowAndRestoresItAfterSave() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = NoteStore(directory: directory)
+        let frameName = "ScratchpadPaste-\(UUID().uuidString)"
+        let controller = NoteWindowController(store: store, themeMode: .dark, frameAutosaveName: frameName)
+        let window = try XCTUnwrap(controller.window)
+        defer {
+            controller.hide()
+            window.setFrameAutosaveName("")
+            NSWindow.removeFrame(usingName: frameName)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        controller.showAndFocus()
+        let editor = try XCTUnwrap(window.firstResponder as? NoteTextView)
+
         let general = NSPasteboard.general
         let snapshot = (general.pasteboardItems ?? []).map { original -> NSPasteboardItem in
             let copy = NSPasteboardItem()
@@ -212,17 +250,33 @@ final class NoteTextViewTests: XCTestCase {
             }
             return copy
         }
-        defer {
-            general.clearContents()
-            if !snapshot.isEmpty { general.writeObjects(snapshot) }
-        }
+        let png = try makeRedPNG()
         general.clearContents()
-        general.setData(try makePNG(), forType: .png)
+        general.setData(png, forType: .png)
+        let changeCount = general.changeCount
+        defer {
+            if general.changeCount == changeCount {
+                general.clearContents()
+                if !snapshot.isEmpty { general.writeObjects(snapshot) }
+            }
+        }
         let paste = NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         XCTAssertTrue(editor.validateUserInterfaceItem(paste))
-        editor.paste(paste)
+        XCTAssertTrue(NSApp.sendAction(#selector(NSText.paste(_:)), to: editor, from: paste))
         XCTAssertEqual(editor.string, "\u{FFFC}")
-        XCTAssertNotNil(editor.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil))
+        try assertImageIsVisible(in: editor)
+        XCTAssertTrue(controller.flushSave())
+
+        controller.hide()
+        let restored = NoteWindowController(store: store, themeMode: .dark, frameAutosaveName: frameName)
+        defer {
+            restored.hide()
+            restored.window?.setFrameAutosaveName("")
+        }
+        restored.showAndFocus()
+        let restoredEditor = try XCTUnwrap(restored.window?.firstResponder as? NoteTextView)
+        XCTAssertEqual(restoredEditor.string, editor.string)
+        try assertImageIsVisible(in: restoredEditor)
     }
 
     func testCopiedTextAndImagePasteRetainsBoth() throws {
@@ -232,7 +286,7 @@ final class NoteTextViewTests: XCTestCase {
         source.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
         source.append(NSAttributedString(string: " after"))
         let rtfd = try source.data(from: NSRange(location: 0, length: source.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
-        pasteboard.setData(rtfd, forType: .rtfd)
+        pasteboard.setData(rtfd, forType: NSPasteboard.PasteboardType("NeXT RTFD pasteboard type"))
         pasteboard.setString(source.string, forType: .string)
         editor.pasteContent(from: pasteboard)
 
@@ -259,11 +313,21 @@ final class NoteTextViewTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let data = try makePNG()
         try data.write(to: file)
-        XCTAssertTrue(pasteboard.writeObjects([file as NSURL]))
-        pasteboard.setString(file.path, forType: .string)
+        let item = NSPasteboardItem()
+        item.setString(file.absoluteString, forType: .fileURL)
+        item.setString(file.path, forType: .string)
+        // Finder also advertises a TIFF representation of the file's icon.
+        let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor.gray.setFill()
+            rect.fill()
+            return true
+        }
+        item.setData(try XCTUnwrap(icon.tiffRepresentation), forType: .tiff)
+        XCTAssertTrue(pasteboard.writeObjects([item]))
         editor.pasteContent(from: pasteboard)
         XCTAssertEqual(editor.string, "\u{FFFC}")
-        XCTAssertNotNil(editor.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil))
+        let attachment = try XCTUnwrap(editor.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
+        XCTAssertEqual(attachment.fileWrapper?.regularFileContents, data)
     }
 
     func testLargeImageFitsTextLayoutAfterWindowWidthChanges() throws {
@@ -289,6 +353,43 @@ final class NoteTextViewTests: XCTestCase {
         XCTAssertGreaterThan(rect.height, 0)
         let attachment = try XCTUnwrap(editor.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment)
         XCTAssertEqual(attachment.fileWrapper?.regularFileContents, png)
+        let cell = try XCTUnwrap(attachment.attachmentCell)
+        XCTAssertEqual(cell.cellSize().width, 170, accuracy: 1)
+    }
+
+    func testPastedImageDrawsPixelsBeforeAndAfterReload() throws {
+        pasteboard.setData(try makeRedPNG(), forType: .png)
+        editor.pasteContent(from: pasteboard)
+        try assertImageIsVisible(in: editor)
+
+        let content = try XCTUnwrap(editor.contentForSaving())
+        let archive = try content.data(from: NSRange(location: 0, length: content.length),
+                                       documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd])
+        let restored = try NSAttributedString(data: archive,
+                                             options: [.documentType: NSAttributedString.DocumentType.rtfd],
+                                             documentAttributes: nil)
+        let session = NoteEditorSession(content: restored, delegate: nil) { _ in }
+        session.editor.setFrameSize(NSSize(width: 400, height: 200))
+        session.editor.fitImagesToWidth()
+        try assertImageIsVisible(in: session.editor)
+    }
+
+    private func assertImageIsVisible(in editor: NoteTextView, file: StaticString = #filePath, line: UInt = #line) throws {
+        let capture = try XCTUnwrap(editor.bitmapImageRepForCachingDisplay(in: editor.bounds), file: file, line: line)
+        editor.cacheDisplay(in: editor.bounds, to: capture)
+        let image = try XCTUnwrap(capture.cgImage, file: file, line: line)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB), file: file, line: line)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: colorSpace,
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        ), file: file, line: line)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try XCTUnwrap(context.data, file: file, line: line).assumingMemoryBound(to: UInt8.self)
+        let hasRed = stride(from: 0, to: context.bytesPerRow * image.height, by: 4).contains { index in
+            Int(pixels[index]) - Int(pixels[index + 1]) > 100 && Int(pixels[index]) - Int(pixels[index + 2]) > 100
+        }
+        XCTAssertTrue(hasRed, "Expected the pasted image to be drawn", file: file, line: line)
     }
 
     private func pressReturn(at cursor: Int) {
@@ -305,6 +406,16 @@ final class NoteTextViewTests: XCTestCase {
         for x in 0..<2 {
             for y in 0..<2 { bitmap.setColor(NSColor(deviceRed: 0.2, green: 0.4, blue: 0.8, alpha: 1), atX: x, y: y) }
         }
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    private func makeRedPNG() throws -> Data {
+        let image = NSImage(size: NSSize(width: 64, height: 32), flipped: false) { rect in
+            NSColor.red.setFill()
+            rect.fill()
+            return true
+        }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
         return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
     }
 }

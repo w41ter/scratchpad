@@ -5,13 +5,89 @@ import XCTest
 @testable import Scratchpad
 
 final class NoteWindowTests: XCTestCase {
+    func testAlwaysOnTopIsEnabledByDefaultAndTogglesWithoutReopening() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let frameName = "ScratchpadAlwaysOnTop-\(UUID().uuidString)"
+        let notes = NoteWindowController(store: NoteStore(directory: directory), frameAutosaveName: frameName)
+        let window = try XCTUnwrap(notes.window as? NSPanel)
+        defer {
+            window.setFrameAutosaveName("")
+            NSWindow.removeFrame(usingName: frameName)
+        }
+
+        let settings = SettingsWindowController(onRecordingChange: { _ in }, onSave: { _ in },
+                                               onAlwaysOnTopChange: notes.updateAlwaysOnTop)
+        let toggle = settings.alwaysOnTopSwitch
+        XCTAssertEqual(toggle.state, .on)
+        XCTAssertEqual(toggle.accessibilityLabel(), "始终置顶")
+        XCTAssertEqual(window.level, .floating)
+        XCTAssertTrue(window.isFloatingPanel)
+
+        toggle.state = .off
+        toggle.sendAction(toggle.action, to: toggle.target)
+        XCTAssertEqual(window.level, .normal)
+        XCTAssertFalse(window.isFloatingPanel)
+
+        let restored = NoteWindowController(store: NoteStore(directory: directory), alwaysOnTop: false,
+                                            frameAutosaveName: frameName + "-restored")
+        XCTAssertEqual(restored.window?.level, .normal)
+
+        toggle.state = .on
+        toggle.sendAction(toggle.action, to: toggle.target)
+        XCTAssertEqual(window.level, .floating)
+        XCTAssertTrue(window.isFloatingPanel)
+    }
+
+    func testCommandZAndRedoAfterTypingClosingParenthesis() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let frameName = "ScratchpadUndo-\(UUID().uuidString)"
+        let controller = NoteWindowController(store: NoteStore(directory: directory), frameAutosaveName: frameName)
+        let window = try XCTUnwrap(controller.window)
+        defer {
+            controller.hide()
+            window.setFrameAutosaveName("")
+            NSWindow.removeFrame(usingName: frameName)
+        }
+        controller.showAndFocus()
+        let root = try XCTUnwrap(window.contentView)
+        let editor = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTextView }.first)
+        let before = "# 标题 😀\n[链接](https://example.com/path"
+        editor.string = before
+        editor.normalizeTextStyle()
+        editor.setSelectedRange(NSRange(location: before.utf16.count, length: 0))
+        XCTAssertFalse(descendants(of: root).contains { $0 is NSSplitView || $0 is MarkdownPreviewView })
+        XCTAssertTrue(window.firstResponder === editor)
+        editor.insertText(")", replacementRange: editor.selectedRange())
+        editor.breakUndoCoalescing()
+        editor.refreshHighlighting()
+        XCTAssertEqual(editor.string, before + ")")
+
+        XCTAssertTrue(editor.undoManager?.canUndo == true)
+        func press(_ modifiers: NSEvent.ModifierFlags, character: String) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: character, charactersIgnoringModifiers: "z",
+                isARepeat: false, keyCode: 6))
+            XCTAssertTrue(window.performKeyEquivalent(with: event))
+        }
+        try press([.command], character: "z")
+        XCTAssertEqual(editor.string, before)
+        XCTAssertTrue(editor.undoManager?.canRedo == true)
+        try press([.command, .shift], character: "Z")
+        XCTAssertEqual(editor.string, before + ")")
+        XCTAssertEqual(editor.contentForSaving()?.string, before + ")")
+    }
+
     func testThemedWindowRestoresAndDisplaysMarkdownAndImage() throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = NoteStore(directory: directory)
         let image = NSImage(size: NSSize(width: 360, height: 120), flipped: false) { rect in
-            EditorTheme.solarizedLight.chrome.setFill()
+            EditorTheme.solarizedLight.codeBackground.setFill()
             rect.fill()
             NSAttributedString(string: "image paste works", attributes: [
                 .font: NSFont.monospacedSystemFont(ofSize: 18, weight: .medium),
@@ -40,11 +116,14 @@ final class NoteWindowTests: XCTestCase {
         let editor = try XCTUnwrap(descendants(of: root).compactMap { $0 as? NoteTextView }.first)
         XCTAssertEqual(editor.string, note.string)
         XCTAssertTrue(editor.importsGraphics)
-        XCTAssertEqual(editor.backgroundColor, EditorTheme.solarizedLight.background)
-        XCTAssertEqual(window.title, "scratchpad")
+        XCTAssertEqual(editor.backgroundColor, MarkdownTheme.resolve(.auto, isDarkApp: false).background)
+        XCTAssertEqual(window.title, "Scratchpad")
         XCTAssertGreaterThan(editor.frame.width, 400)
-        XCTAssertEqual(editor.textContainerInset, NSSize(width: 12, height: 8))
+        XCTAssertEqual(editor.textContainerInset, NSSize(width: 28, height: 18))
         XCTAssertEqual(editor.textContainer?.lineFragmentPadding, 0)
+        XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
+        XCTAssertEqual(window.titleVisibility, .hidden)
+        XCTAssertTrue(window.titlebarAppearsTransparent)
         let attachment = try XCTUnwrap(editor.textStorage?.attribute(.attachment, at: note.length - 1, effectiveRange: nil) as? NSTextAttachment)
         XCTAssertEqual(attachment.fileWrapper?.regularFileContents, png)
         let rep = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
